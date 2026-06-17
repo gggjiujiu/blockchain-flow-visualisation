@@ -2,10 +2,8 @@ from pathlib import Path
 
 import duckdb
 
+from config import DB_PATH
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-DATA_DIR = PROJECT_ROOT.parent / "data"
-DB_PATH = DATA_DIR / "db" / "blockchain_sankey.duckdb"
 
 CREATE_LOADED_PARTITIONS_SQL = """
 CREATE TABLE IF NOT EXISTS loaded_partitions (

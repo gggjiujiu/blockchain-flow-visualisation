@@ -1,24 +1,16 @@
+from datetime import date
 from pathlib import Path
-from datetime import date, timedelta
 
 import requests
 
+from config import TMP_DIR
+
+
 BASE_URL = "https://files.deepmining.ch"
 LOGIN_URL = f"{BASE_URL}/api/login"
-# Temporary workaround: server blocks python-requests User-Agent
-# TODO: contact FairOnChain for proper API access
 HEADERS = {
     "User-Agent": "curl/7.81.0",
 }
-
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-TMP_DIR = DATA_DIR / "tmp"
-
-TABLES = [
-    "abstract_token_transfer",
-    "abstract_block",
-    "abstract_transaction",
-]
 
 
 def get_token() -> str:

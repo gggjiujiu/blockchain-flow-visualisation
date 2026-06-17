@@ -3,15 +3,17 @@ from pathlib import Path
 
 import duckdb
 
-from downloader import TABLES, download_day, get_token
-from loader import load_day
+from downloader import download_day, get_token
+from loader import TABLE_COLUMNS, load_day
+from config import DB_PATH, TMP_DIR
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "db" / "blockchain_sankey.duckdb"
 
 LEDGER_SID_TO_CHAIN = {
     "bitcoin-mainnet": "bitcoin",
     "ethereum-mainnet": "ethereum",
 }
+
+TABLES = list(TABLE_COLUMNS.keys())
 
 
 def get_loaded_partitions(
@@ -43,11 +45,20 @@ def get_pending_tables(
     return [t for t in TABLES if t not in already_loaded]
 
 
-def delete_files(paths: list[Path]) -> None:
+def delete_files(paths: list[Path], stop_at: Path) -> None:
     for path in paths:
         if path.exists():
             path.unlink()
             print(f"Deleted: {path}")
+    if paths:
+        current = paths[0].parent
+        while current != stop_at:
+            try:
+                current.rmdir()
+                print(f"Deleted empty dir: {current}")
+                current = current.parent
+            except OSError:
+                break
 
 
 def ingest(ledger_sid: str, start_date: date, end_date: date) -> None:
@@ -75,7 +86,7 @@ def ingest(ledger_sid: str, start_date: date, end_date: date) -> None:
             paths = download_day(token, chain, current_date, pending)
             if paths:
                 load_day(paths, ledger_sid, current_date)
-                delete_files(paths)
+                delete_files(paths, stop_at=TMP_DIR)
         except Exception as e:
             print(f"Failed to process {current_date}: {e}")
 
@@ -127,5 +138,5 @@ if __name__ == "__main__":
     ingest(
         ledger_sid="bitcoin-mainnet",
         start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 3),
     )

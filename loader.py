@@ -5,7 +5,8 @@ from pathlib import Path
 
 import duckdb
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "db" / "blockchain_sankey.duckdb"
+from config import DB_PATH
+
 
 TABLE_COLUMNS = {
     "abstract_token_transfer": {
@@ -65,6 +66,7 @@ def load_file(conn: duckdb.DuckDBPyConnection, path: Path, table_name: str) -> i
         return after - before
     finally:
         tmp_path.unlink()
+        print(f"Deleted temp file: {tmp_path}")
 
 
 def record_partition(
