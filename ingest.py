@@ -86,9 +86,10 @@ def ingest(ledger_sid: str, start_date: date, end_date: date) -> None:
             paths = download_day(token, chain, current_date, pending)
             if paths:
                 load_day(paths, ledger_sid, current_date)
-                delete_files(paths, stop_at=TMP_DIR)
         except Exception as e:
             print(f"Failed to process {current_date}: {e}")
+        finally:
+            delete_files(paths, stop_at=TMP_DIR)
 
         current_date += timedelta(days=1)
 

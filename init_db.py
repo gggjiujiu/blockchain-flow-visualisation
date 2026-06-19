@@ -52,6 +52,25 @@ CREATE TABLE IF NOT EXISTS abstract_transaction (
 );
 """
 
+CREATE_TRANSFER_WITH_CONTEXT_VIEW_SQL = """
+CREATE VIEW IF NOT EXISTS transfer_with_context AS
+SELECT
+    t.transfer_sid,
+    t.transfer_index,
+    t.amount,
+    t.category,
+    t.tx_sid,
+    t.spender_address_sid,
+    t.receiver_address_sid,
+    t.token_sid,
+    tx.tx_hash,
+    tx.ledger_sid,
+    b.timestamp
+FROM abstract_token_transfer t
+JOIN abstract_transaction tx ON t.tx_sid = tx.tx_sid
+JOIN abstract_block b ON tx.block_sid = b.block_sid;
+"""
+
 def init_db(db_path: Path = DB_PATH) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -61,6 +80,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
         con.execute(CREATE_ABSTRACT_BLOCK_SQL)
         con.execute(CREATE_ABSTRACT_TRANSACTION_SQL)
         con.execute(CREATE_LOADED_PARTITIONS_SQL)
+        con.execute(CREATE_TRANSFER_WITH_CONTEXT_VIEW_SQL)
 
         tables = con.execute("SHOW TABLES").fetchall()
         print(f"Database initialised at: {db_path}")
