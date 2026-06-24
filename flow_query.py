@@ -49,7 +49,10 @@ def get_bitcoin_outbound_transactions(
                 i.address_input_amount,
                 i.total_input_amount,
                 o.receiver_address_sid,
-                SUM(o.amount) AS target_output_amount
+                SUM(o.amount) AS target_output_amount,
+                o.block_number,
+                o.tx_index,
+                o.timestamp
             FROM transaction_inputs i
             JOIN transfer_with_context o
                 ON i.tx_sid = o.tx_sid
@@ -59,7 +62,10 @@ def get_bitcoin_outbound_transactions(
                 i.tx_sid,
                 i.address_input_amount,
                 i.total_input_amount,
-                o.receiver_address_sid
+                o.receiver_address_sid,
+                o.block_number,
+                o.tx_index,
+                o.timestamp
             """,
             [starting_address, start_ts, end_ts],
         ).fetchall()
@@ -74,6 +80,9 @@ def get_bitcoin_outbound_transactions(
         total_input_amount,
         receiver_address_sid,
         target_output_amount,
+        block_number,
+        tx_index,
+        timestamp,
     ) in rows:
         flow_amount = (
             Decimal(address_input_amount)
@@ -89,6 +98,9 @@ def get_bitcoin_outbound_transactions(
                 "receiver_address_sid": receiver_address_sid,
                 "target_output_amount": target_output_amount,
                 "flow_amount": flow_amount,
+                "block_number": block_number,
+                "tx_index": tx_index,
+                "timestamp": timestamp,
             }
         )
 
@@ -100,25 +112,58 @@ def aggregate_bitcoin_outbound_flows(
     transactions: list[dict],
 ) -> list[dict]:
     starting_address = starting_address.lower()
-    amounts_by_receiver: dict[str, Decimal] = {}
+
+    flows_by_receiver: dict[str, dict] = {}
 
     for transaction in transactions:
         receiver_address_sid = transaction["receiver_address_sid"]
-        flow_amount = transaction["flow_amount"]
+        transaction_order = (
+            transaction["block_number"],
+            transaction["tx_index"],
+        )
 
-        if receiver_address_sid not in amounts_by_receiver:
-            amounts_by_receiver[receiver_address_sid] = Decimal(0)
+        if receiver_address_sid not in flows_by_receiver:
+            flows_by_receiver[receiver_address_sid] = {
+                "flow_amount": Decimal(0),
+                "earliest_order": transaction_order,
+                "latest_order": transaction_order,
+                "earliest_timestamp": transaction["timestamp"],
+                "latest_timestamp": transaction["timestamp"],
+                "tx_sids": set(),
+            }
 
-        amounts_by_receiver[receiver_address_sid] += flow_amount
+        aggregated = flows_by_receiver[receiver_address_sid]
+
+        aggregated["flow_amount"] += transaction["flow_amount"]
+
+        aggregated["tx_sids"].add(transaction["tx_sid"])
+
+        if transaction_order < aggregated["earliest_order"]:
+            aggregated["earliest_order"] = transaction_order
+            aggregated["earliest_timestamp"] = transaction["timestamp"]
+
+        if transaction_order > aggregated["latest_order"]:
+            aggregated["latest_order"] = transaction_order
+            aggregated["latest_timestamp"] = transaction["timestamp"]
 
     flows = []
 
-    for receiver_address_sid, flow_amount in amounts_by_receiver.items():
+    for receiver_address_sid, aggregated in flows_by_receiver.items():
+        earliest_block_number, earliest_tx_index = aggregated["earliest_order"]
+        latest_block_number, latest_tx_index = aggregated["latest_order"]
+
         flows.append(
             {
                 "source_address_sid": starting_address,
                 "target_address_sid": receiver_address_sid,
-                "flow_amount": flow_amount,
+                "flow_amount": aggregated["flow_amount"],
+                "earliest_block_number": earliest_block_number,
+                "earliest_tx_index": earliest_tx_index,
+                "earliest_timestamp": aggregated["earliest_timestamp"],
+                "latest_block_number": latest_block_number,
+                "latest_tx_index": latest_tx_index,
+                "latest_timestamp": aggregated["latest_timestamp"],
+                "transaction_count": len(aggregated["tx_sids"]),
             }
         )
 

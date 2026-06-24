@@ -65,6 +65,8 @@ SELECT
     t.token_sid,
     tx.tx_hash,
     tx.ledger_sid,
+    b.block_number,
+    tx.tx_index,
     b.timestamp
 FROM abstract_token_transfer t
 JOIN abstract_transaction tx ON t.tx_sid = tx.tx_sid
