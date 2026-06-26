@@ -5,6 +5,7 @@ from pathlib import Path
 import duckdb
 
 from config import DB_PATH
+from aggregate_sankey import create_sankey
 
 
 def get_bitcoin_outbound_transactions(
@@ -195,3 +196,10 @@ if __name__ == "__main__":
     print(f"Aggregated outbound flows: {len(flows)}")
     for flow in flows:
         print(flow)
+
+    total_flow = sum(flow["flow_amount"] for flow in flows)
+
+    print("Total satoshi:", total_flow)
+    print("Total BTC:", total_flow / Decimal("100000000"))
+    
+    create_sankey(flows)
