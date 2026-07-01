@@ -42,19 +42,13 @@ def _build_sankey_trace(
 
     address_flow_amounts = {}
 
-    # retain the starting address node even if there are no external flows
+    # add the starting address to the node list before processing flows
     address_to_index[starting_address] = 0
     addresses.append(starting_address)
 
     if direction == "inbound":
-        percentage_key = "percentage_of_total_inflow"
-        total_amount_key = "total_external_inbound"
-        count_key = "inbound_source_count"
         share_label = "Share of total inflow"
     else:
-        percentage_key = "percentage_of_total_outflow"
-        total_amount_key = "total_external_outbound"
-        count_key = "outbound_destination_count"
         share_label = "Share of total outflow"
 
     for flow in flows:
@@ -80,6 +74,17 @@ def _build_sankey_trace(
         targets.append(address_to_index[target])
         values.append(float(amount_btc))
 
+        if direction == "inbound" and source == "MINT":
+            amount_label = "Minted amount"
+            transaction_label = "Mint transactions"
+            first_time_label = "First mint"
+            last_time_label = "Last mint"
+        else:
+            amount_label = "Attributed amount"
+            transaction_label = "Transactions"
+            first_time_label = "First interaction"
+            last_time_label = "Last interaction"
+
         link_customdata.append(
             [
                 source,
@@ -88,12 +93,21 @@ def _build_sankey_trace(
                 flow["transaction_count"],
                 _format_timestamp(flow["first_timestamp"]),
                 _format_timestamp(flow["last_timestamp"]),
-                f"{flow[percentage_key]:.2f}%",
+                f"{flow['percentage_of_total_flow']:.2f}%",
                 share_label,
+                amount_label,
+                transaction_label,
+                first_time_label,
+                last_time_label,
             ]
         )
 
-    total_amount_btc = _to_btc(summary[total_amount_key])
+    total_amount_btc = _to_btc(summary["total_flow_amount"])
+
+    if direction == "inbound":
+        total_mint_amount_btc = _to_btc(
+            summary["total_mint_amount"]
+        )
 
     node_customdata = []
 
@@ -103,36 +117,50 @@ def _build_sankey_trace(
                 node_customdata.append(
                     (
                         f"Address: {address}<br>"
-                        f"Total external inbound: "
+                        f"Total inbound: "
                         f"{total_amount_btc:.8f} BTC<br>"
-                        f"Inbound sources: {summary[count_key]}"
+                        f"Minted inbound amount: "
+                        f"{total_mint_amount_btc:.8f} BTC<br>"
+                        f"External sources: "
+                        f"{summary['counterparty_count']}<br>"
+                        f"Mint transactions: "
+                        f"{summary['mint_transaction_count']}"
                     )
                 )
             else:
                 node_customdata.append(
                     (
                         f"Address: {address}<br>"
-                        f"Total external outbound: "
+                        f"Total outbound: "
                         f"{total_amount_btc:.8f} BTC<br>"
-                        f"Outbound destinations: {summary[count_key]}"
+                        f"External destinations: {summary['counterparty_count']}"
                     )
                 )
         else:
             amount_btc = address_flow_amounts[address]
 
             if direction == "inbound":
-                node_customdata.append(
-                    (
-                        f"Address: {address}<br>"
-                        f"Attributed amount sent: "
-                        f"{amount_btc:.8f} BTC"
+                if address == "MINT":
+                    node_customdata.append(
+                        (
+                            "Source type: Bitcoin coinbase mint<br>"
+                            f"Minted amount: "
+                            f"{amount_btc:.8f} BTC"
+                        )
                     )
-                )
+                else:
+                    node_customdata.append(
+                        (
+                            f"Address: {address}<br>"
+                            f"Attributed inbound amount: "
+                            f"{amount_btc:.8f} BTC"
+                        )
+                    )
             else:
                 node_customdata.append(
                     (
                         f"Address: {address}<br>"
-                        f"Received attributed amount: "
+                        f"Attributed outbound amount: "
                         f"{amount_btc:.8f} BTC"
                     )
                 )
@@ -154,10 +182,10 @@ def _build_sankey_trace(
             "hovertemplate": (
                 "Source: %{customdata[0]}<br>"
                 "Target: %{customdata[1]}<br>"
-                "Attributed amount: %{customdata[2]}<br>"
-                "Transactions: %{customdata[3]}<br>"
-                "First interaction: %{customdata[4]}<br>"
-                "Last interaction: %{customdata[5]}<br>"
+                "%{customdata[8]}: %{customdata[2]}<br>"
+                "%{customdata[9]}: %{customdata[3]}<br>"
+                "%{customdata[10]}: %{customdata[4]}<br>"
+                "%{customdata[11]}: %{customdata[5]}<br>"
                 "%{customdata[7]}: %{customdata[6]}"
                 "<extra></extra>"
             ),
@@ -176,28 +204,28 @@ def create_flow_analysis_page(
         flows=inbound_result["flows"],
         starting_address=starting_address,
         direction="inbound",
-        summary=inbound_result["inbound_summary"],
+        summary=inbound_result["summary"],
     )
 
     outbound_trace = _build_sankey_trace(
         flows=outbound_result["flows"],
         starting_address=starting_address,
         direction="outbound",
-        summary=outbound_result["outbound_summary"],
+        summary=outbound_result["summary"],
     )
 
     self_return_summary = outbound_result["self_return_summary"]
 
     self_return_amount_btc = _to_btc(
-        self_return_summary["self_return_amount"]
+        self_return_summary["total_flow_amount"]
     )
 
     self_return_first = _format_optional_timestamp(
-        self_return_summary["self_return_first_timestamp"]
+        self_return_summary["first_timestamp"]
     )
 
     self_return_last = _format_optional_timestamp(
-        self_return_summary["self_return_last_timestamp"]
+        self_return_summary["last_timestamp"]
     )
 
     figure = make_subplots(
@@ -261,7 +289,7 @@ def create_flow_analysis_page(
             "<b>Self-return activity</b><br>"
             f"Amount: {self_return_amount_btc:.8f} BTC<br>"
             f"Transactions: "
-            f"{self_return_summary['self_return_transaction_count']}<br>"
+            f"{self_return_summary['transaction_count']}<br>"
             f"First occurrence: {self_return_first}<br>"
             f"Last occurrence: {self_return_last}"
         ),

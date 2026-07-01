@@ -22,11 +22,11 @@ def _aggregate_flow(aggregated: dict, flow_amount: Decimal, tx_sid: str, timesta
         aggregated["last_timestamp"] = timestamp
 
 
-def _add_flow_percentages(flows: list[dict], percentage_key: str) -> Decimal:
+def _add_flow_percentages(flows: list[dict]) -> Decimal:
     total = sum((flow["flow_amount"] for flow in flows), Decimal(0))
     if total > 0:
         for flow in flows:
-            flow[percentage_key] = flow["flow_amount"] / total * Decimal("100")
+            flow["percentage_of_total_flow"] = flow["flow_amount"] / total * Decimal("100")
     return total
 
 
@@ -226,6 +226,52 @@ def get_bitcoin_inbound_transactions(
     return transactions
 
 
+def get_bitcoin_inbound_mint_transactions(
+    starting_address: str,
+    start_date: date,
+    end_date: date,
+    db_path: Path = DB_PATH,
+) -> list[dict]:
+    con = duckdb.connect(str(db_path))
+    starting_address = starting_address.lower()
+
+    start_ts = _date_to_ts(start_date, False)
+    end_ts = _date_to_ts(end_date, True)
+
+    try:
+        rows = con.execute(
+            """
+            SELECT
+                tx_sid,
+                SUM(amount) AS mint_amount,
+                timestamp
+            FROM transfer_with_context
+            WHERE receiver_address_sid = ?
+                AND category = 'mint'
+                AND timestamp BETWEEN ? AND ?
+            GROUP BY
+                tx_sid,
+                timestamp
+            """,
+            [starting_address, start_ts, end_ts],
+        ).fetchall()
+    finally:
+        con.close()
+
+    mint_transactions = []
+
+    for tx_sid, mint_amount, timestamp in rows:
+        mint_transactions.append(
+            {
+                "tx_sid": tx_sid,
+                "mint_amount": Decimal(mint_amount),
+                "timestamp": timestamp,
+            }
+        )
+
+    return mint_transactions
+
+
 def aggregate_bitcoin_outbound_flows(
     starting_address: str,
     transactions: list[dict],
@@ -233,46 +279,36 @@ def aggregate_bitcoin_outbound_flows(
     starting_address = starting_address.lower()
 
     flows_by_receiver: dict[str, dict] = {}
-
-    self_return_amount = Decimal(0)
-    self_return_tx_sids = set()
-    self_return_first_timestamp = None
-    self_return_last_timestamp = None
+    self_return: dict | None = None
 
     for transaction in transactions:
         receiver_address_sid = transaction["receiver_address_sid"]
         timestamp = transaction["timestamp"]
 
-        # A → A: tracked separately, excluded from external outbound flows
+        # A → A: tracked separately
         if receiver_address_sid == starting_address:
-            self_return_amount += transaction["flow_amount"]
-            self_return_tx_sids.add(transaction["tx_sid"])
+            if self_return is None:
+                self_return = _new_aggregated(timestamp)
 
-            self_return_first_timestamp = (
-                min(timestamp, self_return_first_timestamp) 
-                if self_return_first_timestamp 
-                else timestamp
+            _aggregate_flow(
+                self_return,
+                transaction["flow_amount"],
+                transaction["tx_sid"],
+                timestamp,
             )
-
-            self_return_last_timestamp = (
-                max(timestamp, self_return_last_timestamp) 
-                if self_return_last_timestamp 
-                else timestamp
-            )
-
             continue
 
         # A → external address
         aggregated = flows_by_receiver.setdefault(
-            receiver_address_sid, 
-            _new_aggregated(timestamp)
+            receiver_address_sid,
+            _new_aggregated(timestamp),
         )
 
         _aggregate_flow(
-            aggregated, 
-            transaction["flow_amount"], 
-            transaction["tx_sid"], 
-            timestamp
+            aggregated,
+            transaction["flow_amount"],
+            transaction["tx_sid"],
+            timestamp,
         )
 
     flows = []
@@ -288,20 +324,20 @@ def aggregate_bitcoin_outbound_flows(
                 "last_timestamp": aggregated["last_timestamp"],
             }
         )
-    
-    total_external_outbound = _add_flow_percentages(flows, "percentage_of_total_outflow")
+
+    total_flow_amount = _add_flow_percentages(flows)
 
     return {
         "flows": flows,
-        "outbound_summary": {
-            "total_external_outbound": total_external_outbound,
-            "outbound_destination_count": len(flows),
+        "summary": {
+            "total_flow_amount": total_flow_amount,
+            "counterparty_count": len(flows),
         },
         "self_return_summary": {
-            "self_return_amount": self_return_amount,
-            "self_return_transaction_count": len(self_return_tx_sids),
-            "self_return_first_timestamp": self_return_first_timestamp,
-            "self_return_last_timestamp": self_return_last_timestamp,
+            "total_flow_amount": self_return["flow_amount"] if self_return else Decimal(0),
+            "transaction_count": len(self_return["tx_sids"]) if self_return else 0,
+            "first_timestamp": self_return["first_timestamp"] if self_return else None,
+            "last_timestamp": self_return["last_timestamp"] if self_return else None,
         },
     }
 
@@ -309,29 +345,37 @@ def aggregate_bitcoin_outbound_flows(
 def aggregate_bitcoin_inbound_flows(
     starting_address: str,
     transactions: list[dict],
+    mint_transactions: list[dict],
 ) -> dict:
     starting_address = starting_address.lower()
 
     flows_by_sender: dict[str, dict] = {}
 
+    # Aggregate normal external inbound flows
     for transaction in transactions:
         sender_address_sid = transaction["spender_address_sid"]
         timestamp = transaction["timestamp"]
 
-        # A → A: self-return, excluded from external inbound flows
+        # A → A: excluded from external inbound flows
         if sender_address_sid == starting_address:
             continue
 
         # external address → A
         aggregated = flows_by_sender.setdefault(
-            sender_address_sid, 
-            _new_aggregated(timestamp)
+            sender_address_sid,
+            _new_aggregated(timestamp),
         )
 
-        _aggregate_flow(aggregated, transaction["flow_amount"], transaction["tx_sid"], timestamp)
+        _aggregate_flow(
+            aggregated,
+            transaction["flow_amount"],
+            transaction["tx_sid"],
+            timestamp,
+        )
 
     flows = []
 
+    # Build external inbound flows
     for sender_address_sid, aggregated in flows_by_sender.items():
         flows.append(
             {
@@ -344,21 +388,54 @@ def aggregate_bitcoin_inbound_flows(
             }
         )
 
-    total_external_inbound = _add_flow_percentages(flows, "percentage_of_total_inflow")
+    # Aggregate mint inbound flows
+    mint: dict | None = None
+
+    for transaction in mint_transactions:
+        if mint is None:
+            mint = _new_aggregated(transaction["timestamp"])
+
+        _aggregate_flow(
+            mint,
+            transaction["mint_amount"],
+            transaction["tx_sid"],
+            transaction["timestamp"],
+        )
+
+    # Add one special MINT → starting address flow
+    if mint is not None:
+        flows.append(
+            {
+                "source_address_sid": "MINT",
+                "target_address_sid": starting_address,
+                "flow_amount": mint["flow_amount"],
+                "transaction_count": len(mint["tx_sids"]),
+                "first_timestamp": mint["first_timestamp"],
+                "last_timestamp": mint["last_timestamp"],
+            }
+        )
+
+    # Includes external inbound and mint inbound
+    total_flow_amount = _add_flow_percentages(flows)
 
     return {
         "flows": flows,
-        "inbound_summary": {
-            "total_external_inbound": total_external_inbound,
-            "inbound_source_count": len(flows),
+        "summary": {
+            "total_flow_amount": total_flow_amount,
+            "counterparty_count": len(flows_by_sender),
+            "total_mint_amount": mint["flow_amount"] if mint else Decimal(0),
+            "mint_transaction_count": len(mint["tx_sids"]) if mint else 0,
         },
     }
 
 
 if __name__ == "__main__":
-    # starting_address="0_bc1qs7pl5s5zc8je9c26jn2ymvs4ksqw3k4ngzeg92"
-    # starting_address="0_12zsz1tbup22em1vnnoofoqgrfggxp4fby"
-    starting_address="0_31x5dmjn25jqtmu4yrx579utmchblufwhy"
+    # inbound and outbound
+    # starting_address="0_31x5dmjn25jqtmu4yrx579utmchblufwhy"
+    # inbound and mint
+    # starting_address="0_bc1qkj8ehlpy9v57y3druzgr5xygsdqmy2lwcapd6hptyc2gryhll4jsmc7ja0"
+    # only mint
+    starting_address="0_35bpugmm4cod9dvwwdtjk1a4rdsce3ztvc"
 
     # ********** Inbound Flow **********
     print("********** Inbound Flow **********")
@@ -368,13 +445,26 @@ if __name__ == "__main__":
         end_date=date(2026, 1, 3),
     )
 
+    mint_transactions = get_bitcoin_inbound_mint_transactions(
+        starting_address=starting_address,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 3),
+    )
+
     inbound_result = aggregate_bitcoin_inbound_flows(
         starting_address=starting_address,
         transactions=transactions,
+        mint_transactions=mint_transactions,
     )
 
     flows = inbound_result["flows"]
-    inbound_summary = inbound_result["inbound_summary"]
+    inbound_summary = inbound_result["summary"]
+    
+    print(f"Mint transaction records: {len(mint_transactions)}")
+    for result in mint_transactions:
+        print(result)
+
+    print()
 
     print(f"Transaction-sender records: {len(transactions)}")
     for result in transactions[:5]:
@@ -382,7 +472,7 @@ if __name__ == "__main__":
     
     print()
 
-    print(f"External inbound flows: {len(flows)}")
+    print(f"Inbound flows: {len(flows)}")
     for flow in flows:
         print(flow)
     
@@ -390,13 +480,13 @@ if __name__ == "__main__":
 
     print("Inbound summary:")
     print(inbound_summary)
-    print("Total external inbound (BTC):", inbound_summary["total_external_inbound"] / Decimal("100000000"))
+    print("Total inbound amount (BTC):", inbound_summary["total_flow_amount"] / Decimal("100000000"))
     print()
 
     print(
         "Percentage of Total Inflow:", 
         sum(
-            flow["percentage_of_total_inflow"]
+            flow["percentage_of_total_flow"]
             for flow in flows
         )
     )
@@ -416,7 +506,7 @@ if __name__ == "__main__":
     )
     
     flows = outbound_result["flows"]
-    outbound_summary = outbound_result["outbound_summary"]
+    outbound_summary = outbound_result["summary"]
     self_return_summary = outbound_result["self_return_summary"]
 
     print(f"Transaction-receiver records: {len(transactions)}")
@@ -425,7 +515,7 @@ if __name__ == "__main__":
     
     print()
 
-    print(f"External outbound flows: {len(flows)}")
+    print(f"Outbound flows: {len(flows)}")
     for flow in flows:
         print(flow)
     
@@ -437,13 +527,15 @@ if __name__ == "__main__":
 
     print("Self-return summary:")
     print(self_return_summary)
-    print("Total external outbound (BTC):", outbound_summary["total_external_outbound"] / Decimal("100000000"))
+    print()
+
+    print("Total outbound amount (BTC):", outbound_summary["total_flow_amount"] / Decimal("100000000"))
     print()
 
     print(
         "Percentage of Total Outflow:", 
         sum(
-            flow["percentage_of_total_outflow"]
+            flow["percentage_of_total_flow"]
             for flow in flows
         )
     )
