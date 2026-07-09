@@ -18,9 +18,9 @@ CREATE TABLE IF NOT EXISTS loaded_partitions (
 
 CREATE_ABSTRACT_TOKEN_TRANSFER_SQL = """
 CREATE TABLE IF NOT EXISTS abstract_token_transfer (
-    transfer_sid VARCHAR PRIMARY KEY,
+    transfer_sid VARCHAR NOT NULL,
     transfer_index INTEGER NOT NULL,
-    amount HUGEINT NOT NULL,
+    amount VARCHAR NOT NULL,
     category VARCHAR NOT NULL,
     tx_sid VARCHAR NOT NULL,
     spender_address_sid VARCHAR,
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS abstract_transaction (
     tx_hash VARCHAR NOT NULL,
     block_sid VARCHAR NOT NULL,
     tx_index INTEGER NOT NULL,
-    tx_fees HUGEINT NOT NULL,
+    tx_fees VARCHAR NOT NULL,
     tx_signer VARCHAR,
     ledger_sid VARCHAR NOT NULL
 );

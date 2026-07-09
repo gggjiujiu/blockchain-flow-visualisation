@@ -12,7 +12,7 @@ TABLE_COLUMNS = {
     "abstract_token_transfer": {
         "transfer_sid": "VARCHAR",
         "transfer_index": "INTEGER",
-        "amount": "HUGEINT",
+        "amount": "VARCHAR",
         "category": "VARCHAR",
         "tx_sid": "VARCHAR",
         "spender_address_sid": "VARCHAR",
@@ -32,7 +32,7 @@ TABLE_COLUMNS = {
         "tx_hash": "VARCHAR",
         "block_sid": "VARCHAR",
         "tx_index": "INTEGER",
-        "tx_fees": "HUGEINT",
+        "tx_fees": "VARCHAR",
         "tx_signer": "VARCHAR",
         "ledger_sid": "VARCHAR",
     },
