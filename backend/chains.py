@@ -10,11 +10,13 @@ from dataclasses import dataclass
 class ChainInfo:
     id: str          # upstream path segment, e.g. "ethereum"
     ledger_sid: str  # SID namespace used in the data, e.g. "ethereum-mainnet"
+    sid_prefix: str  # address/tx SID prefix (tx_sid = "<sid_prefix>_<tx_hash>");
+                     # note token SIDs use ledger_sid as prefix instead
 
 
 _REGISTRY: dict[str, ChainInfo] = {
-    "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet"),
-    "bitcoin": ChainInfo(id="bitcoin", ledger_sid="bitcoin-mainnet"),
+    "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet", sid_prefix="1"),
+    "bitcoin": ChainInfo(id="bitcoin", ledger_sid="bitcoin-mainnet", sid_prefix="0"),
 }
 
 
