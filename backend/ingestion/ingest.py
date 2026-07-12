@@ -3,17 +3,14 @@ from pathlib import Path
 
 import duckdb
 
-from downloader import download_day, get_token
-from loader import TABLE_COLUMNS, load_day
-from config import DB_PATH, TMP_DIR
+from backend import chains
+from backend.config import DB_PATH
+from backend.ingestion.downloader import download_day, get_token, parse_filename
+from backend.ingestion.loader import convert_day
+from backend.ingestion.upstream_schemas import SCHEMA_BY_TABLE
 
 
-LEDGER_SID_TO_CHAIN = {
-    "bitcoin-mainnet": "bitcoin",
-    "ethereum-mainnet": "ethereum",
-}
-
-TABLES = list(TABLE_COLUMNS.keys())
+EXPECTED_TABLES = list(SCHEMA_BY_TABLE.keys())
 
 
 def get_loaded_partitions(
@@ -42,32 +39,22 @@ def get_pending_tables(
     target_date: date, loaded: dict[date, set[str]]
 ) -> list[str]:
     already_loaded = loaded.get(target_date, set())
-    return [t for t in TABLES if t not in already_loaded]
+    return [t for t in EXPECTED_TABLES if t not in already_loaded]
 
 
-def delete_files(paths: list[Path], stop_at: Path) -> None:
+# Leftover empty date directories are deliberately not cleaned up: they cost
+# nothing and removing them safely isn't worth the recursive-delete risk.
+def delete_files(paths: list[Path]) -> None:
     for path in paths:
         if path.exists():
             path.unlink()
             print(f"Deleted: {path}")
-    if paths:
-        current = paths[0].parent
-        while current != stop_at:
-            try:
-                current.rmdir()
-                print(f"Deleted empty dir: {current}")
-                current = current.parent
-            except OSError:
-                break
 
 
-def ingest(ledger_sid: str, start_date: date, end_date: date) -> None:
-    chain = LEDGER_SID_TO_CHAIN.get(ledger_sid)
-    if chain is None:
-        print(f"Unknown ledger_sid: {ledger_sid}")
-        return
+def ingest(chain_id: str, start_date: date, end_date: date) -> None:
+    chain = chains.get(chain_id)
 
-    loaded = get_loaded_partitions(ledger_sid, start_date, end_date)
+    loaded = get_loaded_partitions(chain.ledger_sid, start_date, end_date)
     token = get_token()
 
     current_date = start_date
@@ -79,21 +66,30 @@ def ingest(ledger_sid: str, start_date: date, end_date: date) -> None:
             current_date += timedelta(days=1)
             continue
 
-        print(f"\nProcessing {ledger_sid} / {current_date}")
+        print(f"\nProcessing {chain.ledger_sid} / {current_date}")
         print(f"Pending tables: {pending}")
 
+        paths: list[Path] = []
+        converted: list[str] = []
         try:
-            paths = download_day(token, chain, current_date, pending)
+            paths = download_day(token, chain.id, current_date, pending)
             if paths:
-                load_day(paths, ledger_sid, current_date)
+                converted = convert_day(paths, chain, current_date)
         except Exception as e:
             print(f"Failed to process {current_date}: {e}")
-        finally:
-            delete_files(paths, stop_at=TMP_DIR)
+
+        # Only delete archives whose conversion succeeded; failed ones stay
+        # in tmp so a rerun skips the download and goes straight to convert.
+        done_paths = [
+            p for p in paths
+            if (parsed := parse_filename(p.name)) is not None
+            and parsed.table in converted
+        ]
+        delete_files(done_paths)
 
         current_date += timedelta(days=1)
 
-    print_summary(ledger_sid, start_date, end_date)
+    print_summary(chain.ledger_sid, start_date, end_date)
 
 
 def print_summary(
@@ -121,7 +117,7 @@ def print_summary(
     all_success = True
     while current_date <= end_date:
         loaded_tables = loaded_after.get(current_date, set())
-        missing = [t for t in TABLES if t not in loaded_tables]
+        missing = [t for t in EXPECTED_TABLES if t not in loaded_tables]
         if missing:
             print(f"FAILED {current_date}: missing {missing}")
             all_success = False
@@ -137,7 +133,7 @@ def print_summary(
 
 if __name__ == "__main__":
     ingest(
-        ledger_sid="bitcoin-mainnet",
+        chain_id="ethereum",
         start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 3),
+        end_date=date(2026, 1, 2),
     )

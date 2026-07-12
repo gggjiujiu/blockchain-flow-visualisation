@@ -1,4 +1,4 @@
 duckdb
 requests
 python-dotenv
-plotly
+pyarrow

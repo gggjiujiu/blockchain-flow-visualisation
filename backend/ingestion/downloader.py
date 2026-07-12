@@ -1,0 +1,142 @@
+"""Client for the upstream FairOnChain dump server (files.deepmining.ch):
+login, directory listing, file download, and upstream file-name parsing.
+"""
+
+import re
+import time
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+import requests
+
+from backend.config import TMP_DIR
+
+
+BASE_URL = "https://files.deepmining.ch"
+LOGIN_URL = f"{BASE_URL}/api/login"
+HEADERS = {
+    "User-Agent": "curl/7.81.0",
+}
+
+# Upstream daily-file naming: <chain>__abstract_<table>__<block_start>_to_<block_end>.csv.xz
+# The single place that knows this convention; everything downstream uses
+# the parsed logical table name ("block", "transaction", "token_transfer").
+_DAILY_FILE_RE = re.compile(r"^([a-z]+)__abstract_(\w+?)__(\d+)_to_(\d+)\.csv\.xz$")
+
+_RETRY_ATTEMPTS = 4
+_RETRY_BACKOFF_BASE_S = 1.0
+_TIMEOUT_S = (10, 60)  # (connect, read) — without these a dead connection hangs forever
+
+# Transient network errors worth retrying. HTTPError (e.g. 404) is permanent
+# and deliberately not in this list: it raises immediately.
+_RETRYABLE_ERRORS = (
+    requests.ConnectionError,
+    requests.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+)
+
+
+def get_token() -> str:
+    response = requests.post(
+        LOGIN_URL,
+        json={"username": "", "password": "", "recaptcha": ""},
+        headers={
+            **HEADERS,
+            "Content-Type": "application/json",
+        },
+    )
+    response.raise_for_status()
+    return response.text.strip()
+
+
+def list_files(token: str, chain: str, target_date: date) -> list[dict]:
+    url = f"{BASE_URL}/api/resources/{chain}/unified/{target_date.strftime('%Y/%m/%d')}/"
+    response = requests.get(url, headers={**HEADERS, "X-Auth": token})
+    response.raise_for_status()
+    return response.json()["items"]
+
+
+@dataclass(frozen=True)
+class ParsedFilename:
+    chain: str
+    table: str  # logical short name: "block", "transaction", "token_transfer"
+    block_start: int
+    block_end: int
+
+
+def parse_filename(name: str) -> ParsedFilename | None:
+    m = _DAILY_FILE_RE.match(name)
+    if m is None:
+        return None
+    chain, table, start, end = m.groups()
+    return ParsedFilename(chain, table, int(start), int(end))
+
+
+def filter_files(items: list[dict], tables: list[str]) -> list[dict]:
+    wanted = set(tables)
+    matched = []
+    for item in items:
+        parsed = parse_filename(item["name"])
+        if parsed is not None and parsed.table in wanted:
+            matched.append(item)
+    return matched
+
+
+def download_file(token: str, chain: str, target_date: date, filename: str) -> Path:
+    dest_dir = TMP_DIR / chain / target_date.strftime("%Y/%m/%d")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / filename
+
+    # The final name only ever exists complete (.part + rename below), so an
+    # existing file can be reused — e.g. a rerun after a failed conversion.
+    if dest.exists():
+        print(f"Already downloaded, skipping: {dest}")
+        return dest
+
+    url = (
+        f"{BASE_URL}/api/raw/{chain}/unified"
+        f"/{target_date.strftime('%Y/%m/%d')}/{filename}"
+        f"?auth={token}&inline=true"
+    )
+    part = dest.with_suffix(dest.suffix + ".part")
+
+    last_error: Exception | None = None
+    for attempt in range(_RETRY_ATTEMPTS):
+        if attempt > 0:
+            backoff = _RETRY_BACKOFF_BASE_S * 2 ** (attempt - 1)
+            print(f"Retrying in {backoff:.0f}s (attempt {attempt + 1}/{_RETRY_ATTEMPTS})...")
+            time.sleep(backoff)
+        try:
+            response = requests.get(url, headers=HEADERS, stream=True, timeout=_TIMEOUT_S)
+            response.raise_for_status()
+            with open(part, "wb") as f:  # "wb": each attempt restarts from scratch
+                for chunk in response.iter_content(chunk_size=8192):
+                    f.write(chunk)
+            part.replace(dest)
+            print(f"Downloaded: {dest}")
+            return dest
+        except _RETRYABLE_ERRORS as e:
+            last_error = e
+            print(f"Download failed ({type(e).__name__}): {filename}")
+
+    raise RuntimeError(
+        f"download failed after {_RETRY_ATTEMPTS} attempts: {filename}"
+    ) from last_error
+
+
+def download_day(token: str, chain: str, target_date: date, tables: list[str]) -> list[Path]:
+    items = list_files(token, chain, target_date)
+    matched = filter_files(items, tables)
+
+    if not matched:
+        print(f"No files found for {chain} / {target_date}")
+        return []
+
+    downloaded = []
+    for item in matched:
+        print(f"Downloading: {item['name']}")
+        path = download_file(token, chain, target_date, item["name"])
+        downloaded.append(path)
+
+    return downloaded

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import duckdb
 
-from config import DB_PATH
-from aggregate_sankey import create_flow_analysis_page
+from backend.config import DB_PATH
+from legacy.aggregate_sankey import create_flow_analysis_page
 
 
 def _date_to_ts(d: date, end_of_day: bool = False) -> int:
