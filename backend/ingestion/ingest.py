@@ -6,7 +6,7 @@ import duckdb
 from backend import chains
 from backend.config import DB_PATH
 from backend.ingestion.downloader import download_day, get_token, parse_filename
-from backend.ingestion.loader import convert_day
+from backend.ingestion.loader import convert_day, register_existing_parquets
 from backend.ingestion.upstream_schemas import SCHEMA_BY_TABLE
 
 
@@ -60,6 +60,12 @@ def ingest(chain_id: str, start_date: date, end_date: date) -> None:
     current_date = start_date
     while current_date <= end_date:
         pending = get_pending_tables(current_date, loaded)
+
+        # Heal record-less parquets (finished product on disk, no DB record)
+        # before deciding what to download.
+        if pending:
+            registered = register_existing_parquets(pending, chain, current_date)
+            pending = [t for t in pending if t not in registered]
 
         if not pending:
             print(f"Skipping {current_date}, all tables already loaded")
@@ -135,5 +141,5 @@ if __name__ == "__main__":
     ingest(
         chain_id="ethereum",
         start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 2),
+        end_date=date(2026, 1, 1),
     )

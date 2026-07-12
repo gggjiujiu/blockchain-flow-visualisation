@@ -1,5 +1,5 @@
 import lzma
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import duckdb
@@ -63,11 +63,44 @@ def record_partition(
     target_date: date,
     table_name: str,
     row_count: int,
+    loaded_at: datetime | None = None,
 ) -> None:
     conn.execute("""
         INSERT OR REPLACE INTO loaded_partitions (ledger_sid, partition_date, table_name, row_count, loaded_at)
         VALUES (?, ?, ?, ?, ?)
-    """, [ledger_sid, target_date, table_name, row_count, datetime.now()])
+    """, [ledger_sid, target_date, table_name, row_count,
+          # naive UTC: DuckDB would convert an aware datetime to the session's
+          # local timezone before storing it in a TIMESTAMP column
+          loaded_at or datetime.now(timezone.utc).replace(tzinfo=None)])
+
+
+def register_existing_parquets(
+    tables: list[str], chain: ChainInfo, target_date: date
+) -> list[str]:
+    """Backfill loaded_partitions for parquets already on disk without a record
+    (e.g. after a DB reset, or a crash between the parquet rename and the
+    record insert). The parquet is the finished product; only the record is
+    missing, so registering it avoids a pointless re-download.
+    """
+    registered = []
+
+    conn = duckdb.connect(str(DB_PATH))
+    try:
+        for table_name in tables:
+            dest = parquet_path(chain, target_date, table_name)
+            if not dest.exists():
+                continue
+            row_count = pq.read_metadata(dest).num_rows
+            # The file's mtime is when the conversion actually finished
+            # (rename doesn't touch it), so the backfilled record stays true.
+            loaded_at = datetime.fromtimestamp(dest.stat().st_mtime, tz=timezone.utc).replace(tzinfo=None)
+            record_partition(conn, chain.ledger_sid, target_date, table_name, row_count, loaded_at)
+            print(f"Registered existing parquet: {dest} ({row_count} rows)")
+            registered.append(table_name)
+    finally:
+        conn.close()
+
+    return registered
 
 
 def convert_day(
