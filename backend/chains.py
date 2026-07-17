@@ -20,6 +20,10 @@ _REGISTRY: dict[str, ChainInfo] = {
 }
 
 
+def all_ids() -> list[str]:
+    return sorted(_REGISTRY)
+
+
 def get(chain_id: str) -> ChainInfo:
     info = _REGISTRY.get(chain_id)
     if info is None:

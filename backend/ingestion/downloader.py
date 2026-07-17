@@ -125,7 +125,11 @@ def download_file(token: str, chain: str, target_date: date, filename: str) -> P
     ) from last_error
 
 
-def download_day(token: str, chain: str, target_date: date, tables: list[str]) -> list[Path]:
+def download_day(
+    token: str, chain: str, target_date: date, tables: list[str]
+) -> list[tuple[Path, float]]:
+    """Download the day's matching files; returns (path, seconds) per file.
+    An already-present file is reused, so its time is near zero."""
     items = list_files(token, chain, target_date)
     matched = filter_files(items, tables)
 
@@ -136,7 +140,8 @@ def download_day(token: str, chain: str, target_date: date, tables: list[str]) -
     downloaded = []
     for item in matched:
         print(f"Downloading: {item['name']}")
+        started = time.monotonic()
         path = download_file(token, chain, target_date, item["name"])
-        downloaded.append(path)
+        downloaded.append((path, time.monotonic() - started))
 
     return downloaded

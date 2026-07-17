@@ -1,0 +1,83 @@
+from backend import chains, db
+from backend.config import DB_PATH
+
+
+# The metric columns (download/convert timing, file sizes) are NULL when
+# unknowable: backfilled records (register_existing_parquets) and derived
+# tables with no download of their own (e.g. transfer_event).
+CREATE_LOADED_PARTITIONS_SQL = """
+CREATE TABLE IF NOT EXISTS loaded_partitions (
+    ledger_sid VARCHAR NOT NULL,
+    partition_date DATE NOT NULL,
+    table_name VARCHAR NOT NULL,
+    row_count BIGINT,
+    loaded_at TIMESTAMP,
+    download_seconds DOUBLE,
+    convert_seconds DOUBLE,
+    source_bytes BIGINT,
+    parquet_bytes BIGINT,
+    PRIMARY KEY (ledger_sid, partition_date, table_name)
+);
+"""
+
+# Reconstructed transfer events, the engine's input.
+# No PK by design: bulk-insert performance; uniqueness of
+# (tx_sid, token_sid, pair_id) is enforced by post-rebuild validation
+# queries instead. Chain is identified by the tx_sid prefix, so there is
+# no ledger_sid column.
+CREATE_TRANSFER_EVENT_SQL = """
+CREATE TABLE IF NOT EXISTS transfer_event (
+    tx_sid          VARCHAR NOT NULL,
+    pair_id         BIGINT  NOT NULL,
+    src_sid         VARCHAR,
+    dst_sid         VARCHAR,
+    amount          VARCHAR NOT NULL,
+    token_sid       VARCHAR NOT NULL,
+    event_type      VARCHAR NOT NULL,
+    block_number    INTEGER NOT NULL,
+    tx_index        INTEGER NOT NULL,
+    block_timestamp BIGINT  NOT NULL,
+    partition_date  DATE    NOT NULL
+);
+"""
+
+
+# Per-chain passbook table, namespaced by a DuckDB schema
+# per chain (bitcoin.ledger / ethereum.ledger). One row per (address, token,
+# transaction): the address's net amount, stamped with block height, tx order
+# and timestamp. Amounts are VARCHAR — arithmetic happens in Python only.
+# No PK by design (same rationale as transfer_event).
+CREATE_LEDGER_SQL_TEMPLATE = """
+CREATE SCHEMA IF NOT EXISTS {chain_id};
+CREATE TABLE IF NOT EXISTS {chain_id}.ledger (
+    address_sid     VARCHAR NOT NULL,
+    token_sid       VARCHAR NOT NULL,
+    block_number    INTEGER NOT NULL,
+    tx_index        INTEGER NOT NULL,
+    tx_sid          VARCHAR NOT NULL,
+    net_amount      VARCHAR NOT NULL,
+    block_timestamp BIGINT  NOT NULL,
+    partition_date  DATE    NOT NULL
+);
+"""
+
+
+def init_db() -> None:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    with db.connect() as conn:
+        conn.execute(CREATE_LOADED_PARTITIONS_SQL)
+        conn.execute(CREATE_TRANSFER_EVENT_SQL)
+        for chain_id in chains.all_ids():
+            conn.execute(CREATE_LEDGER_SQL_TEMPLATE.format(chain_id=chain_id))
+
+        tables = conn.execute("""
+            SELECT table_schema, table_name FROM information_schema.tables
+            ORDER BY table_schema, table_name
+        """).fetchall()
+        print(f"Database initialised at: {DB_PATH}")
+        print(f"Tables: {tables}")
+
+
+if __name__ == "__main__":
+    init_db()

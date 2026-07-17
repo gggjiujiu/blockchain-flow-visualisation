@@ -1,4 +1,5 @@
 import lzma
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pyarrow.csv as pcsv
 import pyarrow.parquet as pq
 
 from backend.chains import ChainInfo
-from backend.config import DB_PATH, PARQUET_DIR
+from backend.config import PARQUET_DIR
 from backend.ingestion.downloader import parse_filename
 from backend.ingestion.upstream_schemas import SCHEMA_BY_TABLE
 
@@ -15,7 +16,7 @@ _CSV_BLOCK_SIZE_BYTES = 4 << 20  # 4 MB per streamed batch
 
 
 def parquet_path(chain: ChainInfo, target_date: date, table_name: str) -> Path:
-    return PARQUET_DIR / chain.id / target_date.isoformat() / f"{table_name}.parquet"
+    return PARQUET_DIR / chain.id / target_date.strftime("%Y/%m/%d") / f"{table_name}.parquet"
 
 
 def convert_to_parquet(
@@ -64,18 +65,29 @@ def record_partition(
     table_name: str,
     row_count: int,
     loaded_at: datetime | None = None,
+    download_seconds: float | None = None,
+    convert_seconds: float | None = None,
+    source_bytes: int | None = None,
+    parquet_bytes: int | None = None,
 ) -> None:
     conn.execute("""
-        INSERT OR REPLACE INTO loaded_partitions (ledger_sid, partition_date, table_name, row_count, loaded_at)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT OR REPLACE INTO loaded_partitions (
+            ledger_sid, partition_date, table_name, row_count, loaded_at,
+            download_seconds, convert_seconds, source_bytes, parquet_bytes
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, [ledger_sid, target_date, table_name, row_count,
           # naive UTC: DuckDB would convert an aware datetime to the session's
           # local timezone before storing it in a TIMESTAMP column
-          loaded_at or datetime.now(timezone.utc).replace(tzinfo=None)])
+          loaded_at or datetime.now(timezone.utc).replace(tzinfo=None),
+          download_seconds, convert_seconds, source_bytes, parquet_bytes])
 
 
 def register_existing_parquets(
-    tables: list[str], chain: ChainInfo, target_date: date
+    conn: duckdb.DuckDBPyConnection,
+    tables: list[str],
+    chain: ChainInfo,
+    target_date: date,
 ) -> list[str]:
     """Backfill loaded_partitions for parquets already on disk without a record
     (e.g. after a DB reset, or a crash between the parquet rename and the
@@ -84,49 +96,56 @@ def register_existing_parquets(
     """
     registered = []
 
-    conn = duckdb.connect(str(DB_PATH))
-    try:
-        for table_name in tables:
-            dest = parquet_path(chain, target_date, table_name)
-            if not dest.exists():
-                continue
-            row_count = pq.read_metadata(dest).num_rows
-            # The file's mtime is when the conversion actually finished
-            # (rename doesn't touch it), so the backfilled record stays true.
-            loaded_at = datetime.fromtimestamp(dest.stat().st_mtime, tz=timezone.utc).replace(tzinfo=None)
-            record_partition(conn, chain.ledger_sid, target_date, table_name, row_count, loaded_at)
-            print(f"Registered existing parquet: {dest} ({row_count} rows)")
-            registered.append(table_name)
-    finally:
-        conn.close()
+    for table_name in tables:
+        dest = parquet_path(chain, target_date, table_name)
+        if not dest.exists():
+            continue
+        row_count = pq.read_metadata(dest).num_rows
+        # The file's mtime is when the conversion actually finished
+        # (rename doesn't touch it), so the backfilled record stays true.
+        # Timings and the .xz size are gone; only the parquet size survives.
+        loaded_at = datetime.fromtimestamp(dest.stat().st_mtime, tz=timezone.utc).replace(tzinfo=None)
+        record_partition(conn, chain.ledger_sid, target_date, table_name, row_count,
+                         loaded_at, parquet_bytes=dest.stat().st_size)
+        print(f"Registered existing parquet: {dest} ({row_count} rows)")
+        registered.append(table_name)
 
     return registered
 
 
 def convert_day(
-    paths: list[Path], chain: ChainInfo, target_date: date
+    conn: duckdb.DuckDBPyConnection,
+    downloads: list[tuple[Path, float]],
+    chain: ChainInfo,
+    target_date: date,
 ) -> list[str]:
+    """Convert the day's downloaded .csv.xz files ((path, download seconds)
+    pairs) and record each table with its timings and sizes."""
     converted = []
 
-    conn = duckdb.connect(str(DB_PATH))
-    try:
-        for path in paths:
-            parsed = parse_filename(path.name)
-            if parsed is None or parsed.table not in SCHEMA_BY_TABLE:
-                print(f"Unrecognised file name: {path.name}, skipping")
-                continue
-            table_name = parsed.table
+    for path, download_seconds in downloads:
+        parsed = parse_filename(path.name)
+        if parsed is None or parsed.table not in SCHEMA_BY_TABLE:
+            print(f"Unrecognised file name: {path.name}, skipping")
+            continue
+        table_name = parsed.table
 
-            print(f"Converting {path.name} to {table_name} parquet...")
-            try:
-                dest, row_count = convert_to_parquet(path, table_name, chain, target_date)
-                record_partition(conn, chain.ledger_sid, target_date, table_name, row_count)
-                print(f"Wrote {row_count} rows to {dest}")
-                converted.append(table_name)
-            except Exception as e:
-                print(f"Failed to convert {path.name}: {e}")
-
-    finally:
-        conn.close()
+        print(f"Converting {path.name} to {table_name} parquet...")
+        try:
+            source_bytes = path.stat().st_size
+            started = time.monotonic()
+            dest, row_count = convert_to_parquet(path, table_name, chain, target_date)
+            convert_seconds = time.monotonic() - started
+            record_partition(
+                conn, chain.ledger_sid, target_date, table_name, row_count,
+                download_seconds=download_seconds,
+                convert_seconds=convert_seconds,
+                source_bytes=source_bytes,
+                parquet_bytes=dest.stat().st_size,
+            )
+            print(f"Wrote {row_count} rows to {dest}")
+            converted.append(table_name)
+        except Exception as e:
+            print(f"Failed to convert {path.name}: {e}")
 
     return converted
