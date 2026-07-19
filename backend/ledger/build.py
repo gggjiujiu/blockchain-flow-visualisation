@@ -1,18 +1,10 @@
-"""Load raw daily parquets into the per-chain passbook table.
+"""Load raw daily parquets into the per-chain passbook table (<chain>.ledger).
 
-Per-day flow: join the three raw tables (block context on every row),
-assign each row to its owning address, net per (address, token, tx),
-sort, insert. Design decisions behind that:
-
-- Ownership: withdrawal/burn -> spender; deposit/mint -> receiver.
-- Netting in Python, not SQL SUM: amounts are VARCHAR (ERC-20 values can
-  exceed HUGEINT); Python ints are arbitrary precision.
-- Why net at all: change is not income. In `A pays 5, B gets 2, A gets 3
-  back`, A's row is just -2 — otherwise FIFO seniority gets distorted.
-- Insert sorted by (address, token, block, tx order): DuckDB zone maps
-  can then skip other addresses' segments within each day.
-- INSERT + loaded_partitions record commit in one transaction: a rerun
-  of a finished day is skipped, a failed day leaves nothing behind.
+- Per-day flow: join the three raw tables, net rows per (address, token,
+  tx), insert sorted by address for fast per-address queries.
+- The insert and its progress record commit in one transaction, so
+  reruns never double-load a day.
+- Amounts stay VARCHAR end to end; all arithmetic uses Python ints.
 """
 
 import argparse
@@ -48,6 +40,53 @@ def already_loaded(
         WHERE ledger_sid = ? AND partition_date = ? AND table_name = 'ledger'
     """, [chain.ledger_sid, target_date]).fetchone()
     return None if row is None else row[0]
+
+
+def pending_dates(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    start: date | None = None,
+    end: date | None = None,
+) -> list[date]:
+    """Days whose three raw tables are all recorded but that have no
+    'ledger' record yet, optionally limited to [start, end]."""
+    rows = conn.execute("""
+        SELECT partition_date
+        FROM loaded_partitions
+        WHERE ledger_sid = ?
+          AND partition_date BETWEEN COALESCE(?, DATE '0001-01-01')
+                                 AND COALESCE(?, DATE '9999-12-31')
+        GROUP BY partition_date
+        HAVING list_has_all(list(table_name), ?)
+           AND NOT list_contains(list(table_name), 'ledger')
+        ORDER BY partition_date
+    """, [chain.ledger_sid, start, end, list(RAW_TABLES)]).fetchall()
+    return [row[0] for row in rows]
+
+
+def load_pending(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    start: date | None = None,
+    end: date | None = None,
+) -> None:
+    """Load every pending day (optionally within [start, end]) in date order.
+    Days with no upstream data or already loaded are simply not pending."""
+    if start is None and end is None:
+        print(f"Requested: all dates ({chain.ledger_sid})")
+    else:
+        print(f"Requested: {start or 'beginning'} ~ {end or 'latest'} ({chain.ledger_sid})")
+
+    dates = pending_dates(conn, chain, start, end)
+    if not dates:
+        print("Nothing to do: no pending days")
+        return
+
+    print(f"Pending {len(dates)} day(s): {', '.join(str(d) for d in dates)}")
+    total = 0
+    for target_date in dates:
+        total += load_day(conn, chain, target_date)
+    print(f"Done: {total} rows across {len(dates)} day(s)")
 
 
 def net_day_rows(
@@ -163,19 +202,32 @@ def load_day(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Load one day into <chain>.ledger")
+    parser = argparse.ArgumentParser(
+        description="Load raw days into <chain>.ledger. No date: every "
+                    "pending day. One date: that day only (strict). Two "
+                    "dates: pending days within the range, inclusive."
+    )
     parser.add_argument("chain", help="chain id, e.g. bitcoin")
-    parser.add_argument("day", type=date.fromisoformat, help="e.g. 2009-01-03")
+    parser.add_argument("start", nargs="?", type=date.fromisoformat,
+                        help="single day, or start of a range, e.g. 2009-01-03")
+    parser.add_argument("end", nargs="?", type=date.fromisoformat,
+                        help="end of the range (inclusive)")
     args = parser.parse_args()
 
     chain = chains.get(args.chain)
     if chain.id != "bitcoin":
-        # ETH netting must additionally deduct tx_fees from tx_signer rows
-        # (DESIGN.md §5) or zero-balance points come out wrong.
+        # ETH netting must additionally deduct tx_fees from tx_signer rows,
+        # or balances stay inflated and zero-balance points come out wrong.
         raise NotImplementedError("only bitcoin is supported so far")
 
+    if args.start is not None and args.end is not None and args.end < args.start:
+        parser.error(f"end {args.end} is before start {args.start}")
+
     with db.connect() as conn:
-        load_day(conn, chain, args.day)
+        if args.start is not None and args.end is None:
+            load_day(conn, chain, args.start)
+        else:
+            load_pending(conn, chain, args.start, args.end)
 
 
 if __name__ == "__main__":
