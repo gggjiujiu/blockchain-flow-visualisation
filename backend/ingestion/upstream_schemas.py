@@ -11,6 +11,8 @@ amount / tx_fees stay strings: junk-token amounts exceed DECIMAL(38).
 
 import pyarrow as pa
 
+from backend.partitions import RAW_TABLES
+
 
 SCHEMA_BY_TABLE: dict[str, pa.Schema] = {
     "block": pa.schema([
@@ -41,3 +43,7 @@ SCHEMA_BY_TABLE: dict[str, pa.Schema] = {
         ("token_sid", pa.string()),
     ]),
 }
+
+# Catch a rename/typo at import time instead of mid-ingest.
+assert set(SCHEMA_BY_TABLE) == set(RAW_TABLES), \
+    f"schema tables {sorted(SCHEMA_BY_TABLE)} != RAW_TABLES {sorted(RAW_TABLES)}"

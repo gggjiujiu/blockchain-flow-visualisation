@@ -2,9 +2,10 @@ from backend import chains, db
 from backend.config import DB_PATH
 
 
-# The metric columns (download/convert timing, file sizes) are NULL when
-# unknowable: backfilled records (register_existing_parquets) and derived
-# tables with no download of their own (e.g. transfer_event).
+# The metric columns are NULL when unknowable: backfilled records
+# (register_existing_parquets) have no timings; derived stages (e.g.
+# 'ledger') have no download or file sizes. process_seconds is the stage's
+# own processing time: conversion for raw tables, build time for 'ledger'.
 CREATE_LOADED_PARTITIONS_SQL = """
 CREATE TABLE IF NOT EXISTS loaded_partitions (
     ledger_sid VARCHAR NOT NULL,
@@ -13,7 +14,7 @@ CREATE TABLE IF NOT EXISTS loaded_partitions (
     row_count BIGINT,
     loaded_at TIMESTAMP,
     download_seconds DOUBLE,
-    convert_seconds DOUBLE,
+    process_seconds DOUBLE,
     source_bytes BIGINT,
     parquet_bytes BIGINT,
     PRIMARY KEY (ledger_sid, partition_date, table_name)

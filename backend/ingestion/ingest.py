@@ -6,10 +6,10 @@ import duckdb
 from backend import chains, db
 from backend.ingestion.downloader import download_day, get_token, parse_filename
 from backend.ingestion.loader import convert_day, register_existing_parquets
-from backend.ingestion.upstream_schemas import SCHEMA_BY_TABLE
+from backend.partitions import RAW_TABLES
 
 
-EXPECTED_TABLES = list(SCHEMA_BY_TABLE.keys())
+EXPECTED_TABLES = list(RAW_TABLES)
 
 
 def get_loaded_partitions(
