@@ -2,3 +2,5 @@ duckdb
 requests
 python-dotenv
 pyarrow
+pytest
+pytest-cov
