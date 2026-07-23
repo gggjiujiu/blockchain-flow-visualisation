@@ -60,11 +60,14 @@ def attribute_deposit(
     seed_address: str,
     tx_sid: str,
     partition_date: date,
-    amount: int,
+    amount: int | Fraction,
 ) -> list[tuple[str, Fraction]]:
     """Split `amount` (part of the seed address's deposit in this tx) among
     the transaction's other net payers, proportional to their contribution.
-    Returns [] when there are no other net payers (e.g. a mint)."""
+    Returns [] when there are no other net payers (e.g. a mint).
+
+    amount is a plain int for a direct call; a recursive hop further up
+    the chain passes the Fraction scaled by an earlier proportional split."""
     nets = net_tx_rows(conn, chain, partition_date, tx_sid)
 
     seed_net = nets.get(seed_address, 0)

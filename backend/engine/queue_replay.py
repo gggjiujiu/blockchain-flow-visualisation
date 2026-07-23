@@ -18,10 +18,25 @@ from backend.engine.datasource import PassbookEntry, fetch_passbook
 
 @dataclass
 class QueueLot:
-    """A deposit still (partly) unspent, sitting in the queue."""
+    """A deposit still (partly) unspent, sitting in the queue. Carries its
+    own (block_number, tx_index) — the same values every participant's
+    ledger row for that transaction shares — so a later recursive hop can
+    look up a payer's own passbook position without re-querying for it."""
     tx_sid: str
     partition_date: date
+    block_number: int
+    tx_index: int
     remaining: int
+
+
+@dataclass(frozen=True)
+class AttributedSource:
+    """One deposit (or part of it) that funded an outflow."""
+    tx_sid: str
+    partition_date: date
+    block_number: int
+    tx_index: int
+    amount: int
 
 
 def replay_fifo(
@@ -38,7 +53,10 @@ def replay_fifo(
     queue: list[QueueLot] = []
     for entry in entries[replay_start:target_index]:
         if entry.net > 0:
-            queue.append(QueueLot(entry.tx_sid, entry.partition_date, entry.net))
+            queue.append(QueueLot(
+                entry.tx_sid, entry.partition_date,
+                entry.block_number, entry.tx_index, entry.net,
+            ))
         else:
             _drain_fifo(queue, -entry.net)
     return queue
@@ -63,23 +81,24 @@ def _drain_fifo(queue: list[QueueLot], amount: int) -> None:
 
 def attribute_outflow(
     entries: list[PassbookEntry], replay_start: int, target_index: int
-) -> list[tuple[str, date, int]]:
+) -> list[AttributedSource]:
     """FIFO-attribute the outflow at target_index to its funding deposits.
-    Returns [(tx_sid, partition_date, amount), ...]; the amounts add up
-    to exactly the outflow, no more and no less."""
+    The returned amounts add up to exactly the outflow, no more and no less."""
     target = entries[target_index]
     if target.net >= 0:
         raise ValueError(f"entry {target_index} is not an outflow (net={target.net})")
     outflow = -target.net
 
     queue = replay_fifo(entries, replay_start, target_index)
-    breakdown = []
+    breakdown: list[AttributedSource] = []
     remaining = outflow
     for lot in queue:
         if remaining == 0:
             break
         taken = min(lot.remaining, remaining)
-        breakdown.append((lot.tx_sid, lot.partition_date, taken))
+        breakdown.append(AttributedSource(
+            lot.tx_sid, lot.partition_date, lot.block_number, lot.tx_index, taken
+        ))
         remaining -= taken
 
     if remaining > 0:
@@ -104,15 +123,18 @@ def main() -> None:
     with db.connect(read_only=True) as conn:
         entries = fetch_passbook(conn, chain, args.address, args.token)
     balances = running_balance(args.address, entries)
-    replay_start = find_replay_start(entries, balances)
+    replay_start = find_replay_start(
+        entries[:args.entry_index], balances[:args.entry_index]
+    )
 
     target = entries[args.entry_index]
     breakdown = attribute_outflow(entries, replay_start, args.entry_index)
 
     print(f"Outflow at entry {args.entry_index}: {target.net} (tx {target.tx_sid})")
     print(f"Replay start: entry {replay_start}")
-    for tx_sid, partition_date, amount in breakdown:
-        print(f"  {amount:>16}  <- {tx_sid} ({partition_date})")
+    for source in breakdown:
+        print(f"  {source.amount:>16}  <- {source.tx_sid} "
+              f"(block {source.block_number}/{source.tx_index}, {source.partition_date})")
 
 
 if __name__ == "__main__":

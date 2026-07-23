@@ -2,32 +2,40 @@ from datetime import date
 
 import pytest
 
-from backend.engine.queue_replay import attribute_outflow
+from backend.engine.queue_replay import AttributedSource, attribute_outflow
+
+DAY = date(2009, 1, 1)
 
 
 def test_full_from_first_lot(make_entry):
     # queue [tx0:2, tx1:3], outflow -2 exactly drains the oldest lot
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -2)]
-    assert attribute_outflow(entries, 0, 2) == [("tx0", date(2009, 1, 1), 2)]
+    assert attribute_outflow(entries, 0, 2) == [
+        AttributedSource("tx0", DAY, 0, 0, 2),
+    ]
 
 
 def test_split_across_two_lots(make_entry):
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -4)]
     assert attribute_outflow(entries, 0, 2) == [
-        ("tx0", date(2009, 1, 1), 2),
-        ("tx1", date(2009, 1, 1), 2),
+        AttributedSource("tx0", DAY, 0, 0, 2),
+        AttributedSource("tx1", DAY, 1, 0, 2),
     ]
 
 
 def test_outflow_after_zero_point_attributes_to_oldest_deposit(make_entry):
     # +1(zero) +2 +3 -1 -> replay from index 1, outflow attributed to the +2
     entries = [make_entry(0, 1), make_entry(1, 2), make_entry(2, 3), make_entry(3, -1)]
-    assert attribute_outflow(entries, 1, 3) == [("tx1", date(2009, 1, 1), 1)]
+    assert attribute_outflow(entries, 1, 3) == [
+        AttributedSource("tx1", DAY, 1, 0, 1),
+    ]
 
 
 def test_exact_drain_removes_lot(make_entry):
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -2), make_entry(3, -3)]
-    assert attribute_outflow(entries, 0, 3) == [("tx1", date(2009, 1, 1), 3)]
+    assert attribute_outflow(entries, 0, 3) == [
+        AttributedSource("tx1", DAY, 1, 0, 3),
+    ]
 
 
 def test_target_not_outflow_raises(make_entry):

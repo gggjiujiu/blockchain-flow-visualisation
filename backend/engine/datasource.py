@@ -33,17 +33,63 @@ def fetch_passbook(
     chain: ChainInfo,
     address_sid: str,
     token_sid: str | None = None,
+    before_ts: int | None = None,
 ) -> list[PassbookEntry]:
-    """The address's full history, sorted by (block, tx order).
-    token_sid narrows to one token (needed on multi-token chains)."""
+    """The address's history, sorted by (block, tx order).
+    token_sid narrows to one token (needed on multi-token chains).
+    before_ts (exclusive) leaves out entries at or after that timestamp —
+    e.g. a query window's end, since inbound tracing never needs anything
+    beyond it."""
     rows = conn.execute(f"""
         SELECT block_number, tx_index, tx_sid, net_amount,
                block_timestamp, partition_date
         FROM {chain.id}.ledger
         WHERE address_sid = ?
           AND token_sid = COALESCE(?, token_sid)
+          AND (? IS NULL OR block_timestamp < ?)
         ORDER BY block_number, tx_index
-    """, [address_sid, token_sid]).fetchall()
+    """, [address_sid, token_sid, before_ts, before_ts]).fetchall()
+
+    return [
+        PassbookEntry(
+            block_number=block_number,
+            tx_index=tx_index,
+            tx_sid=tx_sid,
+            net=int(net_amount),
+            block_timestamp=block_timestamp,
+            partition_date=partition_date,
+        )
+        for block_number, tx_index, tx_sid, net_amount, block_timestamp, partition_date in rows
+    ]
+
+
+def fetch_passbook_until(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    address_sid: str,
+    until_block: int,
+    until_tx_index: int,
+    token_sid: str | None = None,
+) -> list[PassbookEntry]:
+    """The address's history up to and including the entry at
+    (until_block, until_tx_index). That entry is always the last one
+    returned, since rows are sorted ascending by (block_number, tx_index).
+
+    - Unlike fetch_passbook, this never fetches anything past that position.
+    - Used when recursing into a payer to explain their own net spend in a
+      specific past transaction.
+    - The position is already known from wherever that transaction was
+      first discovered. Every participant's ledger row for one
+      transaction shares the same block_number/tx_index."""
+    rows = conn.execute(f"""
+        SELECT block_number, tx_index, tx_sid, net_amount,
+               block_timestamp, partition_date
+        FROM {chain.id}.ledger
+        WHERE address_sid = ?
+          AND token_sid = COALESCE(?, token_sid)
+          AND (block_number, tx_index) <= (?, ?)
+        ORDER BY block_number, tx_index
+    """, [address_sid, token_sid, until_block, until_tx_index]).fetchall()
 
     return [
         PassbookEntry(

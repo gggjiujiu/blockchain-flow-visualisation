@@ -9,7 +9,7 @@
 """
 
 import argparse
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from backend import chains, db
 from backend.engine.datasource import PassbookEntry, fetch_passbook
@@ -81,17 +81,20 @@ def main() -> None:
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
     parser.add_argument("--window-start", type=date.fromisoformat, default=None,
                         help="window start date (UTC); zero point is searched before it")
+    parser.add_argument("--window-end", type=date.fromisoformat, default=None,
+                        help="window end date (UTC, inclusive); entries after it are"
+                             " irrelevant for inbound tracing and left out")
     args = parser.parse_args()
 
-    window_ts = None
-    if args.window_start is not None:
-        window_ts = int(datetime.combine(
-            args.window_start, datetime.min.time(), tzinfo=timezone.utc
-        ).timestamp())
+    def midnight_utc(d: date) -> int:
+        return int(datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc).timestamp())
+
+    window_ts = midnight_utc(args.window_start) if args.window_start is not None else None
+    before_ts = midnight_utc(args.window_end + timedelta(days=1)) if args.window_end is not None else None
 
     chain = chains.get(args.chain)
     with db.connect(read_only=True) as conn:
-        entries = fetch_passbook(conn, chain, args.address, args.token)
+        entries = fetch_passbook(conn, chain, args.address, args.token, before_ts)
     balances = running_balance(args.address, entries)
     replay_start = find_replay_start(entries, balances, window_ts)
     print_balances(args.address, entries, balances, replay_start)
