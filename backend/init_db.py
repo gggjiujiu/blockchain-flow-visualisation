@@ -1,4 +1,4 @@
-from backend import chains, db
+from backend import db
 from backend.config import DB_PATH
 
 
@@ -43,14 +43,13 @@ CREATE TABLE IF NOT EXISTS transfer_event (
 """
 
 
-# Per-chain passbook table, namespaced by a DuckDB schema
-# per chain (bitcoin.ledger / ethereum.ledger). One row per (address, token,
+# Passbook table, shared by all chains. One row per (address, token,
 # transaction): the address's net amount, stamped with block height, tx order
 # and timestamp. Amounts are VARCHAR — arithmetic happens in Python only.
-# No PK by design (same rationale as transfer_event).
-CREATE_LEDGER_SQL_TEMPLATE = """
-CREATE SCHEMA IF NOT EXISTS {chain_id};
-CREATE TABLE IF NOT EXISTS {chain_id}.ledger (
+# No PK by design (same rationale as transfer_event). Chain is identified by
+# the address_sid/tx_sid prefix, so there is no chain column either.
+CREATE_LEDGER_SQL = """
+CREATE TABLE IF NOT EXISTS ledger (
     address_sid     VARCHAR NOT NULL,
     token_sid       VARCHAR NOT NULL,
     block_number    INTEGER NOT NULL,
@@ -69,8 +68,7 @@ def init_db() -> None:
     with db.connect() as conn:
         conn.execute(CREATE_LOADED_PARTITIONS_SQL)
         conn.execute(CREATE_TRANSFER_EVENT_SQL)
-        for chain_id in chains.all_ids():
-            conn.execute(CREATE_LEDGER_SQL_TEMPLATE.format(chain_id=chain_id))
+        conn.execute(CREATE_LEDGER_SQL)
 
         tables = conn.execute("""
             SELECT table_schema, table_name FROM information_schema.tables

@@ -18,8 +18,7 @@ from fractions import Fraction
 
 import duckdb
 
-from backend import chains, db
-from backend.chains import ChainInfo
+from backend import db
 from backend.engine.balance import find_replay_start, running_balance
 from backend.engine.datasource import fetch_passbook_until
 from backend.engine.queue_replay import attribute_outflow
@@ -37,7 +36,6 @@ class ScaledSource:
 
 def trace_upstream(
     conn: duckdb.DuckDBPyConnection,
-    chain: ChainInfo,
     payer_address: str,
     tx_sid: str,
     block_number: int,
@@ -49,7 +47,7 @@ def trace_upstream(
     (block_number, tx_index), scaled to the portion (contribution) that
     actually funded the deposit being explained."""
     entries = fetch_passbook_until(
-        conn, chain, payer_address, block_number, tx_index, token_sid
+        conn, payer_address, block_number, tx_index, token_sid
     )
     if not entries:
         raise RuntimeError(
@@ -94,7 +92,6 @@ def main() -> None:
         description="Find who funded a payer's own net spend in a tx, "
                     "scaled to the traced contribution"
     )
-    parser.add_argument("chain", help="chain id, e.g. bitcoin")
     parser.add_argument("payer_address", help="the address whose funding sources to trace")
     parser.add_argument("tx_sid", help="transaction sid, e.g. 0_abcdef...")
     parser.add_argument("block_number", type=int, help="block number of tx_sid")
@@ -104,10 +101,9 @@ def main() -> None:
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
     args = parser.parse_args()
 
-    chain = chains.get(args.chain)
     with db.connect(read_only=True) as conn:
         sources = trace_upstream(
-            conn, chain, args.payer_address, args.tx_sid,
+            conn, args.payer_address, args.tx_sid,
             args.block_number, args.tx_index, args.contribution, args.token,
         )
 

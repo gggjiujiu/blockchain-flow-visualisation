@@ -4,12 +4,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend import chains
 from backend.engine import hops
 from backend.engine.datasource import PassbookEntry
 from backend.engine.hops import ScaledSource
 
-CHAIN = chains.get("bitcoin")
 DAY = date(2009, 1, 1)
 CONN = MagicMock()
 
@@ -17,7 +15,7 @@ CONN = MagicMock()
 def patch_entries(monkeypatch, entries):
     monkeypatch.setattr(
         hops, "fetch_passbook_until",
-        lambda conn, chain, addr, until_block, until_tx_index, token_sid=None: entries,
+        lambda conn, addr, until_block, until_tx_index, token_sid=None: entries,
     )
 
 
@@ -31,7 +29,7 @@ def test_single_source_scaled(monkeypatch):
     patch_entries(monkeypatch, entries)
 
     contribution = Fraction(3, 2)  # half of B's total spend
-    result = hops.trace_upstream(CONN, CHAIN, "B", "tx_X", 1, 0, contribution)
+    result = hops.trace_upstream(CONN, "B", "tx_X", 1, 0, contribution)
 
     ratio = contribution / total_outflow
     assert result == [ScaledSource("tx_G", DAY, 0, 0, deposit_amount * ratio)]
@@ -51,7 +49,7 @@ def test_multi_source_scaled(monkeypatch):
     patch_entries(monkeypatch, entries)
 
     contribution = Fraction(3, 2)
-    result = hops.trace_upstream(CONN, CHAIN, "B", "tx_X", 30, 0, contribution)
+    result = hops.trace_upstream(CONN, "B", "tx_X", 30, 0, contribution)
 
     ratio = contribution / total_outflow
     assert result == [
@@ -65,14 +63,14 @@ def test_position_tx_sid_mismatch_raises(monkeypatch):
     patch_entries(monkeypatch, entries)
 
     with pytest.raises(RuntimeError, match="mismatch"):
-        hops.trace_upstream(CONN, CHAIN, "B", "tx_WRONG", 30, 0, Fraction(3, 2))
+        hops.trace_upstream(CONN, "B", "tx_WRONG", 30, 0, Fraction(3, 2))
 
 
 def test_no_entries_at_position_raises(monkeypatch):
     patch_entries(monkeypatch, [])
 
     with pytest.raises(RuntimeError, match="no passbook entry"):
-        hops.trace_upstream(CONN, CHAIN, "B", "tx_X", 30, 0, Fraction(3, 2))
+        hops.trace_upstream(CONN, "B", "tx_X", 30, 0, Fraction(3, 2))
 
 
 def test_target_not_outflow_raises(monkeypatch):
@@ -80,7 +78,7 @@ def test_target_not_outflow_raises(monkeypatch):
     patch_entries(monkeypatch, entries)
 
     with pytest.raises(ValueError, match="not an outflow"):
-        hops.trace_upstream(CONN, CHAIN, "B", "tx_X", 30, 0, Fraction(1, 1))
+        hops.trace_upstream(CONN, "B", "tx_X", 30, 0, Fraction(1, 1))
 
 
 def test_contribution_exceeding_total_outflow_raises(monkeypatch):
@@ -88,4 +86,4 @@ def test_contribution_exceeding_total_outflow_raises(monkeypatch):
     patch_entries(monkeypatch, entries)
 
     with pytest.raises(ValueError, match="exceeds"):
-        hops.trace_upstream(CONN, CHAIN, "B", "tx_X", 30, 0, Fraction(4, 1))
+        hops.trace_upstream(CONN, "B", "tx_X", 30, 0, Fraction(4, 1))

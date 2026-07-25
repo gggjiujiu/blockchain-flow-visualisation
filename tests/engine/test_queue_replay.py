@@ -2,7 +2,11 @@ from datetime import date
 
 import pytest
 
-from backend.engine.queue_replay import AttributedSource, attribute_outflow
+from backend.engine.queue_replay import (
+    AttributedSource,
+    attribute_outflow,
+    attribute_window,
+)
 
 DAY = date(2009, 1, 1)
 
@@ -62,5 +66,62 @@ def test_replay_start_too_late_raises_mid_replay(make_entry):
 def test_replay_start_too_late_target_underfunded(make_entry):
     # mid-replay is fine, but the queue only covers 2 of the target's 5
     entries = [make_entry(0, 2), make_entry(1, -5)]
-    with pytest.raises(RuntimeError, match="queue only covers"):
+    with pytest.raises(RuntimeError, match="queue empty"):
         attribute_outflow(entries, 0, 1)
+
+
+def test_window_interleaved_deposits_and_outflows(make_entry):
+    # +1 -1 +1 -1, all inside the window: one pass explains both outflows,
+    # and the second cannot reach the first deposit (already spent)
+    entries = [make_entry(0, 1), make_entry(1, -1), make_entry(2, 1), make_entry(3, -1)]
+    assert attribute_window(entries, 0, 0) == [
+        (entries[1], [AttributedSource("tx0", DAY, 0, 0, 1)]),
+        (entries[3], [AttributedSource("tx2", DAY, 2, 0, 1)]),
+    ]
+
+
+def test_window_pre_window_outflow_drains_silently(make_entry):
+    # window starts at ts 200: tx1 spends tx0 without being reported,
+    # so tx3 can only be funded by tx2
+    entries = [make_entry(0, 2), make_entry(1, -2), make_entry(2, 3), make_entry(3, -1)]
+    assert attribute_window(entries, 0, 200) == [
+        (entries[3], [AttributedSource("tx2", DAY, 2, 0, 1)]),
+    ]
+
+
+def test_window_outflow_splits_across_lots(make_entry):
+    entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -4)]
+    assert attribute_window(entries, 0, 0) == [
+        (entries[2], [
+            AttributedSource("tx0", DAY, 0, 0, 2),
+            AttributedSource("tx1", DAY, 1, 0, 2),
+        ]),
+    ]
+
+
+def test_window_two_outflows_share_one_lot(make_entry):
+    entries = [make_entry(0, 5), make_entry(1, -2), make_entry(2, -2)]
+    assert attribute_window(entries, 0, 0) == [
+        (entries[1], [AttributedSource("tx0", DAY, 0, 0, 2)]),
+        (entries[2], [AttributedSource("tx0", DAY, 0, 0, 2)]),
+    ]
+
+
+def test_window_no_outflows_returns_empty(make_entry):
+    entries = [make_entry(0, 2), make_entry(1, 3)]
+    assert attribute_window(entries, 0, 0) == []
+
+
+def test_window_respects_replay_start(make_entry):
+    # replay_start=1 skips tx0 (before the zero point), so the outflow
+    # is funded by tx1, not tx0
+    entries = [make_entry(0, 9), make_entry(1, 2), make_entry(2, -1)]
+    assert attribute_window(entries, 1, 0) == [
+        (entries[2], [AttributedSource("tx1", DAY, 1, 0, 1)]),
+    ]
+
+
+def test_window_underfunded_outflow_raises(make_entry):
+    entries = [make_entry(0, 2), make_entry(1, -5)]
+    with pytest.raises(RuntimeError, match="queue empty"):
+        attribute_window(entries, 0, 0)

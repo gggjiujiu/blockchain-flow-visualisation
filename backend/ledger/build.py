@@ -1,4 +1,4 @@
-"""Load raw daily parquets into the per-chain passbook table (<chain>.ledger).
+"""Load raw daily parquets into the shared passbook table (ledger).
 
 - Per-day flow: join the three raw tables, net rows per (address, token,
   tx), insert sorted by address for fast per-address queries.
@@ -168,8 +168,8 @@ def net_day_rows(
 def load_day(
     conn: duckdb.DuckDBPyConnection, chain: ChainInfo, target_date: date
 ) -> int:
-    """Load one day into <chain>.ledger; returns rows inserted.
-    Skips (with a message) if the day is already recorded."""
+    """Load one day of one chain into the ledger table; returns rows
+    inserted. Skips (with a message) if the day is already recorded."""
     existing = already_loaded(conn, chain, target_date)
     if existing is not None:
         print(f"Already loaded ({existing} rows), skipping: "
@@ -182,8 +182,8 @@ def load_day(
     conn.register("ledger_day_rows", day_rows)
     try:
         conn.execute("BEGIN TRANSACTION")
-        conn.execute(f"""
-            INSERT INTO {chain.id}.ledger
+        conn.execute("""
+            INSERT INTO ledger
             SELECT address_sid, token_sid, block_number, tx_index, tx_sid,
                    net_amount, block_timestamp, ? AS partition_date
             FROM ledger_day_rows
@@ -203,9 +203,9 @@ def load_day(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Load raw days into <chain>.ledger. No date: every "
-                    "pending day. One date: that day only (strict). Two "
-                    "dates: pending days within the range, inclusive."
+        description="Load one chain's raw days into the ledger table. "
+                    "No date: every pending day. One date: that day only "
+                    "(strict). Two dates: pending days within the range, inclusive."
     )
     parser.add_argument("chain", help="chain id, e.g. bitcoin")
     parser.add_argument("start", nargs="?", type=date.fromisoformat,

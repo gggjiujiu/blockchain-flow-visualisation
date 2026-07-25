@@ -11,7 +11,7 @@
 import argparse
 from datetime import date, datetime, timedelta, timezone
 
-from backend import chains, db
+from backend import db
 from backend.engine.datasource import PassbookEntry, fetch_passbook
 
 
@@ -59,12 +59,14 @@ def print_balances(
     print(f"Passbook for {address_sid}: {len(entries)} entries")
     if not entries:
         return
-    print(f"{'#':>4} {'date':<12} {'block':>7} {'net':>16} {'balance':>16}")
+    print(f"{'#':>4} {'date':<12} {'block':>7} {'tx#':>4} {'net':>16} {'balance':>16}"
+          f"  {'partition':<12}  tx_sid")
     for i, (entry, balance) in enumerate(zip(entries, balances)):
         day = datetime.fromtimestamp(entry.block_timestamp, tz=timezone.utc).date()
         marker = "  <- zero" if balance == 0 else ""
-        print(f"{i:>4} {day.isoformat():<12} {entry.block_number:>7}"
-              f" {entry.net:>16} {balance:>16}{marker}")
+        print(f"{i:>4} {day.isoformat():<12} {entry.block_number:>7} {entry.tx_index:>4}"
+              f" {entry.net:>16} {balance:>16}"
+              f"  {entry.partition_date.isoformat():<12}  {entry.tx_sid}{marker}")
     if replay_start == 0:
         print("Replay start: entry 0 (never hit zero before the window)")
     else:
@@ -76,7 +78,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Print an address's passbook with running balance and zero point"
     )
-    parser.add_argument("chain", help="chain id, e.g. bitcoin")
     parser.add_argument("address", help="address_sid as stored in the ledger")
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
     parser.add_argument("--window-start", type=date.fromisoformat, default=None,
@@ -92,9 +93,8 @@ def main() -> None:
     window_ts = midnight_utc(args.window_start) if args.window_start is not None else None
     before_ts = midnight_utc(args.window_end + timedelta(days=1)) if args.window_end is not None else None
 
-    chain = chains.get(args.chain)
     with db.connect(read_only=True) as conn:
-        entries = fetch_passbook(conn, chain, args.address, args.token, before_ts)
+        entries = fetch_passbook(conn, args.address, args.token, before_ts)
     balances = running_balance(args.address, entries)
     replay_start = find_replay_start(entries, balances, window_ts)
     print_balances(args.address, entries, balances, replay_start)

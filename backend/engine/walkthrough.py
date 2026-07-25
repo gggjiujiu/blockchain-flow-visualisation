@@ -28,7 +28,7 @@ def section(title: str) -> None:
 def main() -> None:
     with db.connect(read_only=True) as conn:
         section("1. Seed's passbook")
-        entries = fetch_passbook(conn, CHAIN, SEED)
+        entries = fetch_passbook(conn, SEED)
         print_passbook(SEED, entries)
 
         target_index = next(
@@ -61,7 +61,7 @@ def main() -> None:
             section(f"5. Recurse into each payer's own funding for {s.tx_sid}")
             for address, share in payers:
                 scaled = trace_upstream(
-                    conn, CHAIN, address, s.tx_sid,
+                    conn, address, s.tx_sid,
                     s.block_number, s.tx_index, share,
                 )
                 if not scaled:

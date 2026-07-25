@@ -1,3 +1,4 @@
+import argparse
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -135,9 +136,21 @@ def print_summary(
         print("\nSome tables failed. Re-run ingest to retry.")
 
 
-if __name__ == "__main__":
-    ingest(
-        chain_id="ethereum",
-        start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 1),
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Download and convert one chain's raw days, "
+                    "healing already-converted parquets without re-downloading."
     )
+    parser.add_argument("chain", help="chain id, e.g. bitcoin")
+    parser.add_argument("start", type=date.fromisoformat, help="start date, e.g. 2009-01-03")
+    parser.add_argument("end", type=date.fromisoformat, help="end date (inclusive)")
+    args = parser.parse_args()
+
+    if args.end < args.start:
+        parser.error(f"end {args.end} is before start {args.start}")
+
+    ingest(args.chain, args.start, args.end)
+
+
+if __name__ == "__main__":
+    main()
