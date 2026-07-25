@@ -6,29 +6,41 @@
 - A lot remembers which transaction it came from, and that transaction's
   partition_date, to later look up its counterparties.
 - attribute_window explains every outflow inside a query window in one
-  replay pass; attribute_outflow explains a single outflow (used by the
-  recursive hop and the CLI).
+  replay pass, and hands back the leftover queue with it;
+  attribute_outflow explains a single outflow (used by the recursive hop
+  and the CLI).
 """
 
 import argparse
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from backend import db
+import duckdb
+
+from backend import chains, db
+from backend.chains import ChainInfo
 from backend.engine.balance import find_replay_start, running_balance
+from backend.engine.counterparties import attribute_deposit
 from backend.engine.datasource import PassbookEntry, fetch_passbook, fetch_passbook_until
 
 
 @dataclass
 class QueueLot:
-    """A deposit still (partly) unspent, sitting in the queue. Carries its
-    own (block_number, tx_index) — the same values every participant's
-    ledger row for that transaction shares — so a later recursive hop can
-    look up a payer's own passbook position without re-querying for it."""
+    """A deposit still (partly) unspent, sitting in the queue.
+
+    (block_number, tx_index) is where the transaction sits on the chain,
+    so every participant's ledger row for it carries the same pair. A
+    later recursive hop reuses it to find a payer's own passbook position
+    instead of querying for it.
+    block_timestamp: whether the deposit is inside the query window.
+    deposited vs remaining: how much of the lot is left, so a partly
+    drained lot can be told from an untouched one."""
     tx_sid: str
     partition_date: date
     block_number: int
     tx_index: int
+    block_timestamp: int
+    deposited: int
     remaining: int
 
 
@@ -40,6 +52,18 @@ class AttributedSource:
     block_number: int
     tx_index: int
     amount: int
+
+
+@dataclass
+class WindowAttribution:
+    """What one window replay pass produces.
+
+    outflows: each outflow in the window with the deposits that funded it.
+    final_queue: what the queue still holds when the walk ends, the
+    deposits no outflow (fully) spent. The in-window ones get their payers
+    drawn as extra edges."""
+    outflows: list[tuple[PassbookEntry, list[AttributedSource]]]
+    final_queue: list[QueueLot]
 
 
 def replay_fifo(
@@ -58,7 +82,8 @@ def replay_fifo(
         if entry.net > 0:
             queue.append(QueueLot(
                 entry.tx_sid, entry.partition_date,
-                entry.block_number, entry.tx_index, entry.net,
+                entry.block_number, entry.tx_index,
+                entry.block_timestamp, entry.net, entry.net,
             ))
         else:
             _drain_fifo(queue, -entry.net)
@@ -90,14 +115,15 @@ def _drain_fifo(queue: list[QueueLot], amount: int) -> list[AttributedSource]:
 
 def attribute_window(
     entries: list[PassbookEntry], replay_start: int, window_start_ts: int
-) -> list[tuple[PassbookEntry, list[AttributedSource]]]:
+) -> WindowAttribution:
     """Explain every outflow inside the query window in one replay pass.
 
-    Walks entries from replay_start to the end, maintaining the queue as
-    usual; whenever an outflow drains the queue, the drained pieces are
-    its funding breakdown. Outflows before window_start_ts drain silently
-    (their money is gone either way); outflows at or after it are
-    reported, in passbook order.
+    Walks entries from replay_start to the end: deposits join the queue,
+    outflows drain it, and what an outflow drains is its funding
+    breakdown. Outflows before window_start_ts still drain, they just go
+    unreported (their money is spent either way). The rest are reported
+    in passbook order, along with whatever the queue still holds at the
+    end.
 
     entries must already stop at the window end (fetch_passbook's
     before_ts does this), so only the window start is needed here."""
@@ -107,13 +133,26 @@ def attribute_window(
         if entry.net > 0:
             queue.append(QueueLot(
                 entry.tx_sid, entry.partition_date,
-                entry.block_number, entry.tx_index, entry.net,
+                entry.block_number, entry.tx_index,
+                entry.block_timestamp, entry.net, entry.net,
             ))
         elif entry.net < 0:
             breakdown = _drain_fifo(queue, -entry.net)
             if entry.block_timestamp >= window_start_ts:
                 results.append((entry, breakdown))
-    return results
+    return WindowAttribution(outflows=results, final_queue=queue)
+
+
+def harvest_residuals(
+    queue: list[QueueLot], window_start_ts: int
+) -> list[QueueLot]:
+    """Pick the in-window deposits out of the window-end queue.
+
+    These are the residuals: money that arrived inside the window and no
+    outflow spent, drawn as extra payer edges. Pre-window lots are
+    dropped. They did not arrive inside the window, and the part of them
+    that was spent already shows up in an outflow's breakdown."""
+    return [lot for lot in queue if lot.block_timestamp >= window_start_ts]
 
 
 def attribute_outflow(
@@ -129,19 +168,86 @@ def attribute_outflow(
     return _drain_fifo(queue, -target.net)
 
 
+def _utc_day(timestamp: int) -> str:
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc).date().isoformat()
+
+
+def _lot_state(lot: QueueLot) -> str:
+    return "untouched" if lot.remaining == lot.deposited else "partly spent"
+
+
+def _print_source(source: AttributedSource) -> None:
+    print(f"  {source.amount:>16}  <- {source.tx_sid} "
+          f"(block {source.block_number}/{source.tx_index}, {source.partition_date})")
+
+
 def _print_breakdown(breakdown: list[AttributedSource]) -> None:
     for source in breakdown:
-        print(f"  {source.amount:>16}  <- {source.tx_sid} "
-              f"(block {source.block_number}/{source.tx_index}, {source.partition_date})")
+        _print_source(source)
+
+
+def _print_payers(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    seed_address: str,
+    tx_sid: str,
+    partition_date: date,
+    amount: int,
+    indent: str,
+) -> None:
+    """Open the deposit's transaction and print who paid `amount` of it."""
+    payers = attribute_deposit(conn, chain, seed_address, tx_sid, partition_date, amount)
+    if not payers:
+        print(f"{indent}no other net payers (mint), points at the mint node")
+        return
+    for address, share in payers:
+        print(f"{indent}{str(share):>16} ({float(share):.4f})  <- {address}")
+
+
+def _print_window_report(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    seed_address: str,
+    result: WindowAttribution,
+    window_start_ts: int,
+) -> None:
+    """The window mode's full printout: every in-window outflow with its
+    funding deposits and their payers, the window-end queue, and the
+    residual in-window deposits with their payers."""
+    print(f"Outflows in window: {len(result.outflows)}")
+    for entry, breakdown in result.outflows:
+        print(f"{_utc_day(entry.block_timestamp)} {entry.net} (tx {entry.tx_sid}, "
+              f"block {entry.block_number}/{entry.tx_index})")
+        for source in breakdown:
+            _print_source(source)
+            _print_payers(conn, chain, seed_address, source.tx_sid,
+                          source.partition_date, source.amount, indent=" " * 8)
+
+    print(f"Queue at window end: {len(result.final_queue)} lots")
+    for lot in result.final_queue:
+        in_window = lot.block_timestamp >= window_start_ts
+        print(f"  {_utc_day(lot.block_timestamp)} {lot.remaining:>16} of {lot.deposited} left "
+              f"({_lot_state(lot)}, {'in window' if in_window else 'pre-window'}) "
+              f"tx {lot.tx_sid} (block {lot.block_number}/{lot.tx_index})")
+
+    residuals = harvest_residuals(result.final_queue, window_start_ts)
+    print(f"Residual in-window deposits: {len(residuals)}")
+    for lot in residuals:
+        print(f"{_utc_day(lot.block_timestamp)}  residual {lot.remaining} of {lot.deposited} "
+              f"({_lot_state(lot)})  tx {lot.tx_sid}")
+        _print_payers(conn, chain, seed_address, lot.tx_sid,
+                      lot.partition_date, lot.remaining, indent=" " * 2)
 
 
 def main() -> None:
     """Usage:
       python -m backend.engine.queue_replay ADDR --at 825310 0
           single-outflow mode: attribute the outflow at (block 825310,
-          tx_index 0); both numbers are in the passbook printout
-      python -m backend.engine.queue_replay ADDR --window-start 2009-01-10 --window-end 2009-01-20
-          window mode: attribute every outflow inside the window
+          tx_index 0); both numbers are in the passbook printout.
+          Add --chain to also print each funding deposit's payers
+      python -m backend.engine.queue_replay ADDR --chain bitcoin --window-start 2009-01-10 --window-end 2009-01-20
+          window mode: attribute every outflow inside the window and list
+          the residual in-window deposits with their payers
           (--window-end optional, defaults to the end of the data)
     """
     parser = argparse.ArgumentParser(
@@ -157,59 +263,69 @@ def main() -> None:
     parser.add_argument("--window-end", type=date.fromisoformat, default=None,
                         help="window mode: window end date (UTC, inclusive)")
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
+    parser.add_argument("--chain", default=None,
+                        help="chain id, e.g. bitcoin; needed to open the raw day"
+                             " files when looking up payers. Required in window"
+                             " mode, optional with --at (payers printed if given)")
     args = parser.parse_args()
 
     if (args.at is None) == (args.window_start is None):
         parser.error("give exactly one of --at or --window-start")
     if args.window_end is not None and args.window_start is None:
         parser.error("--window-end only makes sense with --window-start")
+    if args.window_start is not None and args.chain is None:
+        parser.error("--chain is required with --window-start")
 
     def midnight_utc(d: date) -> int:
         return int(datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc).timestamp())
 
     if args.at is not None:
         until_block, until_tx_index = args.at
+        chain = chains.get(args.chain) if args.chain is not None else None
         with db.connect(read_only=True) as conn:
             entries = fetch_passbook_until(
                 conn, args.address, until_block, until_tx_index, args.token
             )
-        if not entries:
-            raise SystemExit(f"no entry at or before block {until_block}/{until_tx_index}")
-        target_index = len(entries) - 1
-        target = entries[target_index]
-        if (target.block_number, target.tx_index) != (until_block, until_tx_index):
-            raise SystemExit(
-                f"no entry exactly at block {until_block}/{until_tx_index}; "
-                f"closest earlier one is block {target.block_number}/{target.tx_index}"
-            )
+            if not entries:
+                raise SystemExit(f"no entry at or before block {until_block}/{until_tx_index}")
+            target_index = len(entries) - 1
+            target = entries[target_index]
+            if (target.block_number, target.tx_index) != (until_block, until_tx_index):
+                raise SystemExit(
+                    f"no entry exactly at block {until_block}/{until_tx_index}; "
+                    f"closest earlier one is block {target.block_number}/{target.tx_index}"
+                )
 
-        balances = running_balance(args.address, entries)
-        replay_start = find_replay_start(entries[:target_index], balances[:target_index])
-        breakdown = attribute_outflow(entries, replay_start, target_index)
+            balances = running_balance(args.address, entries)
+            replay_start = find_replay_start(entries[:target_index], balances[:target_index])
+            breakdown = attribute_outflow(entries, replay_start, target_index)
 
-        print(f"Outflow at block {until_block}/{until_tx_index}: "
-              f"{target.net} (tx {target.tx_sid})")
-        print(f"Replay start: entry {replay_start}")
-        _print_breakdown(breakdown)
+            print(f"Outflow at block {until_block}/{until_tx_index}: "
+                  f"{target.net} (tx {target.tx_sid})")
+            print(f"Replay start: entry {replay_start}")
+            if chain is None:
+                _print_breakdown(breakdown)
+            else:
+                for source in breakdown:
+                    _print_source(source)
+                    _print_payers(conn, chain, args.address, source.tx_sid,
+                                  source.partition_date, source.amount, indent=" " * 8)
         return
 
+    assert args.window_start is not None  # guaranteed by the mode check above
     window_start_ts = midnight_utc(args.window_start)
     before_ts = (midnight_utc(args.window_end + timedelta(days=1))
                  if args.window_end is not None else None)
+    chain = chains.get(args.chain)
 
     with db.connect(read_only=True) as conn:
         entries = fetch_passbook(conn, args.address, args.token, before_ts)
-    balances = running_balance(args.address, entries)
-    replay_start = find_replay_start(entries, balances, window_start_ts)
+        balances = running_balance(args.address, entries)
+        replay_start = find_replay_start(entries, balances, window_start_ts)
 
-    results = attribute_window(entries, replay_start, window_start_ts)
-    print(f"Replay start: entry {replay_start}")
-    print(f"Outflows in window: {len(results)}")
-    for entry, breakdown in results:
-        day = datetime.fromtimestamp(entry.block_timestamp, tz=timezone.utc).date()
-        print(f"{day.isoformat()} {entry.net} (tx {entry.tx_sid}, "
-              f"block {entry.block_number}/{entry.tx_index})")
-        _print_breakdown(breakdown)
+        result = attribute_window(entries, replay_start, window_start_ts)
+        print(f"Replay start: entry {replay_start}")
+        _print_window_report(conn, chain, args.address, result, window_start_ts)
 
 
 if __name__ == "__main__":
