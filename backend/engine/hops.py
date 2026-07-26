@@ -9,6 +9,12 @@ for their contribution.
 - The contribution being traced may be only part of the payer's total
   net spend in that tx, so every funding source found is scaled down by
   contribution / total net spend.
+- Two entry points, one hop: all the attribution logic lives in
+  trace_spend, which takes the payer's passbook as an argument.
+  trace_upstream is a thin wrapper that first fetches that passbook from
+  the ledger and then calls trace_spend. Use trace_upstream when only
+  the address and position are known; use trace_spend when the passbook
+  is already in memory, sparing a repeat query.
 """
 
 import argparse
@@ -20,7 +26,7 @@ import duckdb
 
 from backend import db
 from backend.engine.balance import find_replay_start, running_balance
-from backend.engine.datasource import fetch_passbook_until
+from backend.engine.datasource import PassbookEntry, fetch_passbook_until
 from backend.engine.queue_replay import attribute_outflow
 
 
@@ -45,10 +51,30 @@ def trace_upstream(
 ) -> list[ScaledSource]:
     """Find who funded payer_address's own net spend in the transaction at
     (block_number, tx_index), scaled to the portion (contribution) that
-    actually funded the deposit being explained."""
+    actually funded the deposit being explained. Fetches the payer's
+    passbook itself; a caller holding one already calls trace_spend."""
     entries = fetch_passbook_until(
         conn, payer_address, block_number, tx_index, token_sid
     )
+    return trace_spend(
+        entries, payer_address, tx_sid, block_number, tx_index, contribution
+    )
+
+
+def trace_spend(
+    entries: list[PassbookEntry],
+    payer_address: str,
+    tx_sid: str,
+    block_number: int,
+    tx_index: int,
+    contribution: Fraction,
+) -> list[ScaledSource]:
+    """The same hop, computed from a passbook already in hand.
+
+    entries must end at the transaction being traced, which is what a
+    fetch bounded by its position gives. Anything later has no business
+    in the replay anyway, money that arrived after a spend cannot have
+    funded it."""
     if not entries:
         raise RuntimeError(
             f"{payer_address} has no passbook entry at or before "
@@ -57,10 +83,16 @@ def trace_upstream(
     target_index = len(entries) - 1
     target = entries[target_index]
 
+    if (target.block_number, target.tx_index) != (block_number, tx_index):
+        raise RuntimeError(
+            f"{payer_address}'s passbook ends at block "
+            f"{target.block_number}/{target.tx_index}, not at the traced "
+            f"block {block_number}/{tx_index}, a position mismatch"
+        )
     if target.tx_sid != tx_sid:
         raise RuntimeError(
             f"{payer_address}'s entry at block {block_number}/{tx_index} is "
-            f"{target.tx_sid}, not {tx_sid} — position/tx_sid mismatch"
+            f"{target.tx_sid}, not {tx_sid}, a position/tx_sid mismatch"
         )
     if target.net >= 0:
         raise ValueError(

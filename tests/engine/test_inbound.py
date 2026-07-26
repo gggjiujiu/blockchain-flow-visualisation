@@ -1,0 +1,243 @@
+from datetime import date
+from fractions import Fraction
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.engine import inbound
+from backend.engine.hops import ScaledSource
+from backend.engine.inbound import (
+    MINT,
+    STOP_BELOW_THRESHOLD,
+    STOP_HIGH_TRAFFIC,
+    STOP_HOP_LIMIT,
+    STOP_MINT,
+    STOP_SPENT_RESIDUAL,
+    Deposit,
+    Edge,
+    Limits,
+    expand,
+    seed_deposits,
+    verify_conservation,
+)
+from backend.engine.queue_replay import AttributedSource, QueueLot, WindowAttribution
+
+DAY = date(2009, 1, 1)
+CONN = MagicMock()
+CHAIN = MagicMock()
+
+
+def deposit(address="A", tx_sid="dep", amount=10, hop=1, event_id="out", recurse=True):
+    return Deposit(
+        address=address, tx_sid=tx_sid, partition_date=DAY,
+        block_number=1, tx_index=0, amount=Fraction(amount),
+        hop=hop, event_id=event_id, recurse=recurse,
+    )
+
+
+@pytest.fixture
+def stub(monkeypatch):
+    """Replace the DB-backed collaborators with lookup tables.
+
+    payers: tx_sid -> [(payer, weight)], shares split proportionally.
+    sources: payer -> [(tx_sid, weight)], the deposits that funded that
+    payer's spend, again split proportionally. rows: passbook lengths, an
+    address longer than the caller's cap reads back as None."""
+    def _install(payers, sources=None, rows=None):
+        sources = sources or {}
+        rows = rows or {}
+
+        def fake_attribute_deposit(conn, chain, address, tx_sid, partition_date, amount):
+            weights = payers.get(tx_sid, [])
+            total = sum(weight for _, weight in weights)
+            return [(payer, Fraction(amount * weight, total)) for payer, weight in weights]
+
+        def fake_fetch_bounded_passbook(conn, address, until_block, until_tx_index,
+                                       max_rows, token_sid=None):
+            length = rows.get(address, 1)
+            return None if length > max_rows else [f"{address} passbook"]
+
+        def fake_trace_spend(entries, payer, tx_sid, block_number, tx_index, contribution):
+            weights = sources.get(payer, [])
+            total = sum(weight for _, weight in weights)
+            return [
+                ScaledSource(source_tx, DAY, 0, 0, Fraction(contribution * weight, total))
+                for source_tx, weight in weights
+            ]
+
+        monkeypatch.setattr(inbound, "attribute_deposit", fake_attribute_deposit)
+        monkeypatch.setattr(inbound, "fetch_bounded_passbook", fake_fetch_bounded_passbook)
+        monkeypatch.setattr(inbound, "trace_spend", fake_trace_spend)
+    return _install
+
+
+def test_seed_deposits_from_outflows_and_residuals(make_entry):
+    # one outflow funded by two deposits, plus two leftover lots: the
+    # untouched one recurses, the partly spent one does not
+    outflow = make_entry(9, -5)
+    window = WindowAttribution(
+        outflows=[(outflow, [
+            AttributedSource("tx0", DAY, 0, 0, 3),
+            AttributedSource("tx1", DAY, 1, 0, 2),
+        ])],
+        final_queue=[
+            QueueLot("tx1", DAY, 1, 0, 100, 5, 3),
+            QueueLot("tx2", DAY, 2, 0, 200, 4, 4),
+        ],
+    )
+    roots = seed_deposits(window, "A", window_start_ts=0)
+
+    assert [(d.tx_sid, d.amount, d.event_id, d.recurse) for d in roots] == [
+        ("tx0", Fraction(3), "tx9", True),
+        ("tx1", Fraction(2), "tx9", True),
+        ("tx1", Fraction(3), "tx1", False),   # partly spent, one layer only
+        ("tx2", Fraction(4), "tx2", True),    # untouched, traced upstream
+    ]
+    assert all(d.address == "A" and d.hop == 1 for d in roots)
+
+
+def test_seed_deposits_drops_pre_window_lots(make_entry):
+    window = WindowAttribution(
+        outflows=[],
+        final_queue=[QueueLot("tx0", DAY, 0, 0, 100, 4, 4)],
+    )
+    assert seed_deposits(window, "A", window_start_ts=200) == []
+
+
+def test_expand_one_hop_splits_proportionally(stub):
+    stub(payers={"dep": [("B", 3), ("C", 1)]})
+    edges = expand(CONN, CHAIN, [deposit(amount=8)], Limits(max_hops=1))
+
+    assert edges == [
+        Edge("out", 1, "B", "A", Fraction(6), "dep", DAY, STOP_HOP_LIMIT),
+        Edge("out", 1, "C", "A", Fraction(2), "dep", DAY, STOP_HOP_LIMIT),
+    ]
+
+
+def test_expand_mint_deposit_points_at_the_mint_node(stub):
+    stub(payers={"dep": []})
+    edges = expand(CONN, CHAIN, [deposit(amount=50)])
+
+    assert edges == [Edge("out", 1, MINT, "A", Fraction(50), "dep", DAY, STOP_MINT)]
+
+
+def test_expand_second_hop_scales_through_the_payer(stub):
+    # B paid 6 of A's deposit; B's own spend was funded 1:1 by two deposits,
+    # so each upstream payer of B carries 3
+    stub(
+        payers={"dep": [("B", 1)], "b1": [("X", 1)], "b2": [("Y", 1)]},
+        sources={"B": [("b1", 1), ("b2", 1)]},
+    )
+    edges = expand(CONN, CHAIN, [deposit(amount=6)], Limits(max_hops=2))
+
+    assert edges == [
+        Edge("out", 1, "B", "A", Fraction(6), "dep", DAY),
+        Edge("out", 2, "X", "B", Fraction(3), "b1", DAY, STOP_HOP_LIMIT),
+        Edge("out", 2, "Y", "B", Fraction(3), "b2", DAY, STOP_HOP_LIMIT),
+    ]
+    assert verify_conservation(edges) == []
+
+
+def test_expand_keeps_the_event_id_all_the_way_up(stub):
+    stub(payers={"dep": [("B", 1)], "b1": [("X", 1)]}, sources={"B": [("b1", 1)]})
+    edges = expand(CONN, CHAIN, [deposit(event_id="ev", amount=4)], Limits(max_hops=2))
+
+    assert {edge.event_id for edge in edges} == {"ev"}
+
+
+def test_expand_stops_below_the_amount_threshold(stub):
+    # C's share is 1, under the threshold: drawn but not followed
+    stub(payers={"dep": [("B", 9), ("C", 1)], "b1": [("X", 1)]},
+         sources={"B": [("b1", 1)], "C": [("c1", 1)]})
+    edges = expand(CONN, CHAIN, [deposit(amount=10)], Limits(max_hops=3, min_amount=2))
+
+    assert [(e.src, e.dst, e.amount, e.stop) for e in edges] == [
+        ("B", "A", Fraction(9), None),
+        ("C", "A", Fraction(1), STOP_BELOW_THRESHOLD),
+        ("X", "B", Fraction(9), None),
+    ]
+
+
+def test_expand_stops_at_a_high_traffic_address(stub):
+    stub(payers={"dep": [("B", 1)]}, sources={"B": [("b1", 1)]},
+         rows={"B": 500})
+    edges = expand(CONN, CHAIN, [deposit()], Limits(max_hops=3, max_passbook_rows=100))
+
+    assert [(e.src, e.stop) for e in edges] == [("B", STOP_HIGH_TRAFFIC)]
+
+
+def test_expand_follows_a_payer_sitting_exactly_on_the_cap(stub):
+    # the cap is what may still be read, so a passbook of exactly that
+    # length is followed, not turned down
+    stub(payers={"dep": [("B", 1)], "b1": [("X", 1)]}, sources={"B": [("b1", 1)]},
+         rows={"B": 100})
+    edges = expand(CONN, CHAIN, [deposit()], Limits(max_hops=2, max_passbook_rows=100))
+
+    assert [(e.hop, e.src, e.stop) for e in edges] == [
+        (1, "B", None),
+        (2, "X", STOP_HOP_LIMIT),
+    ]
+
+
+def test_expand_draws_a_partly_spent_residual_one_layer_only(stub):
+    stub(payers={"dep": [("B", 1)]}, sources={"B": [("b1", 1)]})
+    edges = expand(CONN, CHAIN, [deposit(recurse=False)], Limits(max_hops=3))
+
+    assert [(e.src, e.dst, e.stop) for e in edges] == [("B", "A", STOP_SPENT_RESIDUAL)]
+
+
+def test_expand_walks_breadth_first(stub):
+    # two roots, each two hops deep: hop 1 edges come before hop 2 edges
+    stub(
+        payers={"d1": [("B", 1)], "d2": [("C", 1)], "b1": [("X", 1)], "c1": [("Y", 1)]},
+        sources={"B": [("b1", 1)], "C": [("c1", 1)]},
+    )
+    roots = [deposit(tx_sid="d1", amount=2), deposit(tx_sid="d2", amount=2)]
+    edges = expand(CONN, CHAIN, roots, Limits(max_hops=2))
+
+    assert [edge.hop for edge in edges] == [1, 1, 2, 2]
+
+
+def test_expand_default_limits_stop_at_three_hops(stub):
+    stub(
+        payers={"dep": [("B", 1)], "b1": [("C", 1)], "c1": [("D", 1)], "d1": [("E", 1)]},
+        sources={"B": [("b1", 1)], "C": [("c1", 1)], "D": [("d1", 1)]},
+    )
+    edges = expand(CONN, CHAIN, [deposit(amount=1)])
+
+    assert [(e.hop, e.src, e.stop) for e in edges] == [
+        (1, "B", None),
+        (2, "C", None),
+        (3, "D", STOP_HOP_LIMIT),
+    ]
+
+
+def test_verify_conservation_reports_a_leak():
+    # B received 4 but passed on 6, the chain does not balance
+    edges = [
+        Edge("ev", 1, "B", "A", Fraction(6), "dep", DAY),
+        Edge("ev", 2, "X", "B", Fraction(4), "b1", DAY, STOP_HOP_LIMIT),
+    ]
+    assert verify_conservation(edges) == [
+        "ev hop 1 B: received 4, passed on 6",
+    ]
+
+
+def test_verify_conservation_ignores_stopped_edges():
+    # nothing was expanded, so no address owes an incoming side
+    edges = [
+        Edge("ev", 1, "B", "A", Fraction(6), "dep", DAY, STOP_HOP_LIMIT),
+        Edge("ev", 1, MINT, "A", Fraction(2), "dep2", DAY, STOP_MINT),
+    ]
+    assert verify_conservation(edges) == []
+
+
+def test_verify_conservation_separates_events():
+    # same two addresses, two events: each chain balances on its own
+    edges = [
+        Edge("ev1", 1, "B", "A", Fraction(3), "dep1", DAY),
+        Edge("ev2", 1, "B", "A", Fraction(5), "dep2", DAY),
+        Edge("ev1", 2, "X", "B", Fraction(3), "b1", DAY, STOP_HOP_LIMIT),
+        Edge("ev2", 2, "X", "B", Fraction(5), "b2", DAY, STOP_HOP_LIMIT),
+    ]
+    assert verify_conservation(edges) == []

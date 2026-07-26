@@ -48,17 +48,7 @@ def fetch_passbook(
         ORDER BY block_number, tx_index
     """, [address_sid, token_sid, before_ts, before_ts]).fetchall()
 
-    return [
-        PassbookEntry(
-            block_number=block_number,
-            tx_index=tx_index,
-            tx_sid=tx_sid,
-            net=int(net_amount),
-            block_timestamp=block_timestamp,
-            partition_date=partition_date,
-        )
-        for block_number, tx_index, tx_sid, net_amount, block_timestamp, partition_date in rows
-    ]
+    return _to_entries(rows)
 
 
 def fetch_passbook_until(
@@ -79,6 +69,43 @@ def fetch_passbook_until(
         ORDER BY block_number, tx_index
     """, [address_sid, token_sid, until_block, until_tx_index]).fetchall()
 
+    return _to_entries(rows)
+
+
+def fetch_bounded_passbook(
+    conn: duckdb.DuckDBPyConnection,
+    address_sid: str,
+    until_block: int,
+    until_tx_index: int,
+    max_rows: int,
+    token_sid: str | None = None,
+) -> list[PassbookEntry] | None:
+    """The same slice as fetch_passbook_until, or None when the address
+    already has more than max_rows entries by that position.
+
+    Reads at most max_rows + 1 rows, so turning down a high-traffic address
+    costs no more than reading an ordinary one, however many years of
+    history sits behind it. The cap is also why the query is unsorted: an
+    ORDER BY would read the whole range before cutting it down. Anything
+    under the cap is the complete slice, so it is sorted here instead."""
+    rows = conn.execute("""
+        SELECT block_number, tx_index, tx_sid, net_amount,
+               block_timestamp, partition_date
+        FROM ledger
+        WHERE address_sid = ?
+          AND token_sid = COALESCE(?, token_sid)
+          AND (block_number, tx_index) <= (?, ?)
+        LIMIT ?
+    """, [address_sid, token_sid, until_block, until_tx_index, max_rows + 1]).fetchall()
+
+    if len(rows) > max_rows:
+        return None
+    entries = _to_entries(rows)
+    entries.sort(key=lambda entry: (entry.block_number, entry.tx_index))
+    return entries
+
+
+def _to_entries(rows: list[tuple]) -> list[PassbookEntry]:
     return [
         PassbookEntry(
             block_number=block_number,

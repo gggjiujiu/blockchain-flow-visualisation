@@ -87,3 +87,27 @@ def test_contribution_exceeding_total_outflow_raises(monkeypatch):
 
     with pytest.raises(ValueError, match="exceeds"):
         hops.trace_upstream(CONN, "B", "tx_X", 30, 0, Fraction(4, 1))
+
+
+def test_trace_spend_works_on_a_passbook_already_in_hand():
+    # same hop as trace_upstream, minus the fetch: the passbook ends at
+    # the traced spend, and tx_index tells entries in one block apart
+    entries = [
+        PassbookEntry(30, 0, "tx_A", 5, 0, DAY),
+        PassbookEntry(30, 1, "tx_B", 4, 0, DAY),
+        PassbookEntry(30, 2, "tx_X", -5, 0, DAY),
+    ]
+    result = hops.trace_spend(entries, "B", "tx_X", 30, 2, Fraction(5))
+
+    assert result == [ScaledSource("tx_A", DAY, 30, 0, Fraction(5))]
+
+
+def test_trace_spend_rejects_a_passbook_that_ends_elsewhere():
+    # the caller must bound the fetch at the traced spend; a passbook
+    # running past it is a caller bug, not something to silently trim
+    entries = [
+        PassbookEntry(30, 0, "tx_X", -3, 200, DAY),
+        PassbookEntry(40, 0, "tx_LATE", 9, 300, DAY),
+    ]
+    with pytest.raises(RuntimeError, match="position mismatch"):
+        hops.trace_spend(entries, "B", "tx_X", 30, 0, Fraction(3))
