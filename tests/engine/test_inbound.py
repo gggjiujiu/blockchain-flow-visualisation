@@ -30,7 +30,7 @@ CHAIN = MagicMock()
 def deposit(address="A", tx_sid="dep", amount=10, hop=1, event_id="out", recurse=True):
     return Deposit(
         address=address, tx_sid=tx_sid, partition_date=DAY,
-        block_number=1, tx_index=0, amount=Fraction(amount),
+        block_number=1, tx_index=0, block_timestamp=0, amount=Fraction(amount),
         hop=hop, event_id=event_id, recurse=recurse,
     )
 
@@ -61,7 +61,7 @@ def stub(monkeypatch):
             weights = sources.get(payer, [])
             total = sum(weight for _, weight in weights)
             return [
-                ScaledSource(source_tx, DAY, 0, 0, Fraction(contribution * weight, total))
+                ScaledSource(source_tx, DAY, 0, 0, 0, Fraction(contribution * weight, total))
                 for source_tx, weight in weights
             ]
 
@@ -77,8 +77,8 @@ def test_seed_deposits_from_outflows_and_residuals(make_entry):
     outflow = make_entry(9, -5)
     window = WindowAttribution(
         outflows=[(outflow, [
-            AttributedSource("tx0", DAY, 0, 0, 3),
-            AttributedSource("tx1", DAY, 1, 0, 2),
+            AttributedSource("tx0", DAY, 0, 0, 0, 3),
+            AttributedSource("tx1", DAY, 1, 0, 100, 2),
         ])],
         final_queue=[
             QueueLot("tx1", DAY, 1, 0, 100, 5, 3),
@@ -109,8 +109,8 @@ def test_expand_one_hop_splits_proportionally(stub):
     edges = expand(CONN, CHAIN, [deposit(amount=8)], Limits(max_hops=1))
 
     assert edges == [
-        Edge("out", 1, "B", "A", Fraction(6), "dep", DAY, STOP_HOP_LIMIT),
-        Edge("out", 1, "C", "A", Fraction(2), "dep", DAY, STOP_HOP_LIMIT),
+        Edge("out", 1, "B", "A", Fraction(6), "dep", DAY, 0, STOP_HOP_LIMIT),
+        Edge("out", 1, "C", "A", Fraction(2), "dep", DAY, 0, STOP_HOP_LIMIT),
     ]
 
 
@@ -118,7 +118,7 @@ def test_expand_mint_deposit_points_at_the_mint_node(stub):
     stub(payers={"dep": []})
     edges = expand(CONN, CHAIN, [deposit(amount=50)])
 
-    assert edges == [Edge("out", 1, MINT, "A", Fraction(50), "dep", DAY, STOP_MINT)]
+    assert edges == [Edge("out", 1, MINT, "A", Fraction(50), "dep", DAY, 0, STOP_MINT)]
 
 
 def test_expand_second_hop_scales_through_the_payer(stub):
@@ -131,9 +131,9 @@ def test_expand_second_hop_scales_through_the_payer(stub):
     edges = expand(CONN, CHAIN, [deposit(amount=6)], Limits(max_hops=2))
 
     assert edges == [
-        Edge("out", 1, "B", "A", Fraction(6), "dep", DAY),
-        Edge("out", 2, "X", "B", Fraction(3), "b1", DAY, STOP_HOP_LIMIT),
-        Edge("out", 2, "Y", "B", Fraction(3), "b2", DAY, STOP_HOP_LIMIT),
+        Edge("out", 1, "B", "A", Fraction(6), "dep", DAY, 0),
+        Edge("out", 2, "X", "B", Fraction(3), "b1", DAY, 0, STOP_HOP_LIMIT),
+        Edge("out", 2, "Y", "B", Fraction(3), "b2", DAY, 0, STOP_HOP_LIMIT),
     ]
     assert verify_conservation(edges) == []
 
@@ -215,8 +215,8 @@ def test_expand_default_limits_stop_at_three_hops(stub):
 def test_verify_conservation_reports_a_leak():
     # B received 4 but passed on 6, the chain does not balance
     edges = [
-        Edge("ev", 1, "B", "A", Fraction(6), "dep", DAY),
-        Edge("ev", 2, "X", "B", Fraction(4), "b1", DAY, STOP_HOP_LIMIT),
+        Edge("ev", 1, "B", "A", Fraction(6), "dep", DAY, 0),
+        Edge("ev", 2, "X", "B", Fraction(4), "b1", DAY, 0, STOP_HOP_LIMIT),
     ]
     assert verify_conservation(edges) == [
         "ev hop 1 B: received 4, passed on 6",
@@ -226,8 +226,8 @@ def test_verify_conservation_reports_a_leak():
 def test_verify_conservation_ignores_stopped_edges():
     # nothing was expanded, so no address owes an incoming side
     edges = [
-        Edge("ev", 1, "B", "A", Fraction(6), "dep", DAY, STOP_HOP_LIMIT),
-        Edge("ev", 1, MINT, "A", Fraction(2), "dep2", DAY, STOP_MINT),
+        Edge("ev", 1, "B", "A", Fraction(6), "dep", DAY, 0, STOP_HOP_LIMIT),
+        Edge("ev", 1, MINT, "A", Fraction(2), "dep2", DAY, 0, STOP_MINT),
     ]
     assert verify_conservation(edges) == []
 
@@ -235,9 +235,9 @@ def test_verify_conservation_ignores_stopped_edges():
 def test_verify_conservation_separates_events():
     # same two addresses, two events: each chain balances on its own
     edges = [
-        Edge("ev1", 1, "B", "A", Fraction(3), "dep1", DAY),
-        Edge("ev2", 1, "B", "A", Fraction(5), "dep2", DAY),
-        Edge("ev1", 2, "X", "B", Fraction(3), "b1", DAY, STOP_HOP_LIMIT),
-        Edge("ev2", 2, "X", "B", Fraction(5), "b2", DAY, STOP_HOP_LIMIT),
+        Edge("ev1", 1, "B", "A", Fraction(3), "dep1", DAY, 0),
+        Edge("ev2", 1, "B", "A", Fraction(5), "dep2", DAY, 0),
+        Edge("ev1", 2, "X", "B", Fraction(3), "b1", DAY, 0, STOP_HOP_LIMIT),
+        Edge("ev2", 2, "X", "B", Fraction(5), "b2", DAY, 0, STOP_HOP_LIMIT),
     ]
     assert verify_conservation(edges) == []

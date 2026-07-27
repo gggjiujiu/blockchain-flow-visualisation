@@ -37,6 +37,7 @@ class ScaledSource:
     partition_date: date
     block_number: int
     tx_index: int
+    block_timestamp: int
     amount: Fraction
 
 
@@ -114,7 +115,7 @@ def trace_spend(
     ratio = Fraction(contribution, total_outflow)
     return [
         ScaledSource(source.tx_sid, source.partition_date, source.block_number,
-                    source.tx_index, source.amount * ratio)
+                    source.tx_index, source.block_timestamp, source.amount * ratio)
         for source in sources
     ]
 

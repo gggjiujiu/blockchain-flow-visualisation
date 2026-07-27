@@ -9,11 +9,12 @@
 
 import argparse
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date
 
 import duckdb
 
 from backend import db
+from backend.timeutil import midnight_utc, utc_day
 
 
 @dataclass(frozen=True)
@@ -125,8 +126,7 @@ def print_passbook(address_sid: str, entries: list[PassbookEntry]) -> None:
         return
     print(f"{'date':<12} {'block':>7} {'tx#':>4} {'net':>16}  {'partition':<12}  tx_sid")
     for e in entries:
-        day = datetime.fromtimestamp(e.block_timestamp, tz=timezone.utc).date()
-        print(f"{day.isoformat():<12} {e.block_number:>7} {e.tx_index:>4} {e.net:>16}"
+        print(f"{utc_day(e.block_timestamp):<12} {e.block_number:>7} {e.tx_index:>4} {e.net:>16}"
               f"  {e.partition_date.isoformat():<12}  {e.tx_sid}")
 
 
@@ -141,9 +141,6 @@ def main() -> None:
     parser.add_argument("--until-tx-index", type=int, default=None,
                         help="paired with --until-block")
     args = parser.parse_args()
-
-    def midnight_utc(d: date) -> int:
-        return int(datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc).timestamp())
 
     before_ts = midnight_utc(args.before) if args.before is not None else None
 

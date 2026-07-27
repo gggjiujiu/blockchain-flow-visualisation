@@ -13,7 +13,7 @@
 
 import argparse
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 
 import duckdb
 
@@ -22,6 +22,7 @@ from backend.chains import ChainInfo
 from backend.engine.balance import find_replay_start, running_balance
 from backend.engine.counterparties import attribute_deposit
 from backend.engine.datasource import PassbookEntry, fetch_passbook, fetch_passbook_until
+from backend.timeutil import utc_day, window_bounds
 
 
 @dataclass
@@ -51,6 +52,7 @@ class AttributedSource:
     partition_date: date
     block_number: int
     tx_index: int
+    block_timestamp: int
     amount: int
 
 
@@ -106,7 +108,8 @@ def _drain_fifo(queue: list[QueueLot], amount: int) -> list[AttributedSource]:
         lot.remaining -= taken
         remaining -= taken
         breakdown.append(AttributedSource(
-            lot.tx_sid, lot.partition_date, lot.block_number, lot.tx_index, taken
+            lot.tx_sid, lot.partition_date, lot.block_number, lot.tx_index,
+            lot.block_timestamp, taken
         ))
         if lot.remaining == 0:
             queue.pop(0)
@@ -155,6 +158,34 @@ def harvest_residuals(
     return [lot for lot in queue if lot.block_timestamp >= window_start_ts]
 
 
+def verify_window(
+    entries: list[PassbookEntry], window_start_ts: int, result: WindowAttribution
+) -> list[str]:
+    """Check that every in-window deposit adds up:
+    (what outflows took from it) + (what the queue still holds) = deposited.
+
+    Pre-window deposits are skipped: their pre-window spending goes
+    unreported, so the check would wrongly flag them. Returns one message
+    per deposit that fails, empty when all pass."""
+    spent: dict[str, int] = {}
+    for _, breakdown in result.outflows:
+        for source in breakdown:
+            spent[source.tx_sid] = spent.get(source.tx_sid, 0) + source.amount
+    left = {lot.tx_sid: lot.remaining for lot in result.final_queue}
+
+    messages = []
+    for entry in entries:
+        if entry.net <= 0 or entry.block_timestamp < window_start_ts:
+            continue
+        taken, residual = spent.get(entry.tx_sid, 0), left.get(entry.tx_sid, 0)
+        if taken + residual != entry.net:
+            messages.append(
+                f"{entry.tx_sid}: deposited {entry.net}, spent {taken}, "
+                f"residual {residual}, off by {entry.net - taken - residual}"
+            )
+    return messages
+
+
 def attribute_outflow(
     entries: list[PassbookEntry], replay_start: int, target_index: int
 ) -> list[AttributedSource]:
@@ -166,10 +197,6 @@ def attribute_outflow(
 
     queue = replay_fifo(entries, replay_start, target_index)
     return _drain_fifo(queue, -target.net)
-
-
-def _utc_day(timestamp: int) -> str:
-    return datetime.fromtimestamp(timestamp, tz=timezone.utc).date().isoformat()
 
 
 def _lot_state(lot: QueueLot) -> str:
@@ -208,15 +235,16 @@ def _print_window_report(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,
     seed_address: str,
+    entries: list[PassbookEntry],
     result: WindowAttribution,
     window_start_ts: int,
 ) -> None:
     """The window mode's full printout: every in-window outflow with its
-    funding deposits and their payers, the window-end queue, and the
-    residual in-window deposits with their payers."""
+    funding deposits and their payers, the window-end queue, the residual
+    in-window deposits with their payers, and the deposit reconciliation."""
     print(f"Outflows in window: {len(result.outflows)}")
     for entry, breakdown in result.outflows:
-        print(f"{_utc_day(entry.block_timestamp)} {entry.net} (tx {entry.tx_sid}, "
+        print(f"{utc_day(entry.block_timestamp)} {entry.net} (tx {entry.tx_sid}, "
               f"block {entry.block_number}/{entry.tx_index})")
         for source in breakdown:
             _print_source(source)
@@ -226,17 +254,23 @@ def _print_window_report(
     print(f"Queue at window end: {len(result.final_queue)} lots")
     for lot in result.final_queue:
         in_window = lot.block_timestamp >= window_start_ts
-        print(f"  {_utc_day(lot.block_timestamp)} {lot.remaining:>16} of {lot.deposited} left "
+        print(f"  {utc_day(lot.block_timestamp)} {lot.remaining:>16} of {lot.deposited} left "
               f"({_lot_state(lot)}, {'in window' if in_window else 'pre-window'}) "
               f"tx {lot.tx_sid} (block {lot.block_number}/{lot.tx_index})")
 
     residuals = harvest_residuals(result.final_queue, window_start_ts)
     print(f"Residual in-window deposits: {len(residuals)}")
     for lot in residuals:
-        print(f"{_utc_day(lot.block_timestamp)}  residual {lot.remaining} of {lot.deposited} "
+        print(f"{utc_day(lot.block_timestamp)}  residual {lot.remaining} of {lot.deposited} "
               f"({_lot_state(lot)})  tx {lot.tx_sid}")
         _print_payers(conn, chain, seed_address, lot.tx_sid,
                       lot.partition_date, lot.remaining, indent=" " * 2)
+
+    problems = verify_window(entries, window_start_ts, result)
+    print(f"\nIn-window deposits accounted for: "
+          f"{'yes' if not problems else str(len(problems)) + ' do not add up'}")
+    for message in problems:
+        print(f"  {message}")
 
 
 def main() -> None:
@@ -276,9 +310,6 @@ def main() -> None:
     if args.window_start is not None and args.chain is None:
         parser.error("--chain is required with --window-start")
 
-    def midnight_utc(d: date) -> int:
-        return int(datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc).timestamp())
-
     if args.at is not None:
         until_block, until_tx_index = args.at
         chain = chains.get(args.chain) if args.chain is not None else None
@@ -313,9 +344,7 @@ def main() -> None:
         return
 
     assert args.window_start is not None  # guaranteed by the mode check above
-    window_start_ts = midnight_utc(args.window_start)
-    before_ts = (midnight_utc(args.window_end + timedelta(days=1))
-                 if args.window_end is not None else None)
+    window_start_ts, before_ts = window_bounds(args.window_start, args.window_end)
     chain = chains.get(args.chain)
 
     with db.connect(read_only=True) as conn:
@@ -325,7 +354,7 @@ def main() -> None:
 
         result = attribute_window(entries, replay_start, window_start_ts)
         print(f"Replay start: entry {replay_start}")
-        _print_window_report(conn, chain, args.address, result, window_start_ts)
+        _print_window_report(conn, chain, args.address, entries, result, window_start_ts)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ produce the edge list a Sankey is drawn from.
 import argparse
 from collections import deque
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 from fractions import Fraction
 
 import duckdb
@@ -26,9 +26,15 @@ from backend import chains, db
 from backend.chains import ChainInfo
 from backend.engine.balance import find_replay_start, running_balance
 from backend.engine.counterparties import attribute_deposit
-from backend.engine.datasource import fetch_bounded_passbook, fetch_passbook
+from backend.engine.datasource import PassbookEntry, fetch_bounded_passbook, fetch_passbook
 from backend.engine.hops import trace_spend
-from backend.engine.queue_replay import WindowAttribution, attribute_window, harvest_residuals
+from backend.engine.queue_replay import (
+    WindowAttribution,
+    attribute_window,
+    harvest_residuals,
+    verify_window,
+)
+from backend.timeutil import utc_time, window_bounds
 
 MINT = "mint"
 
@@ -69,6 +75,7 @@ class Deposit:
     partition_date: date
     block_number: int
     tx_index: int
+    block_timestamp: int
     amount: Fraction
     hop: int
     event_id: str
@@ -80,7 +87,8 @@ class Edge:
     """One Sankey band: `amount` flowed from src to dst, as part of the
     causal chain of event_id. src sits one hop further from the seed than
     dst; a src of MINT is newly minted money with no payer behind it.
-    via_tx is the deposit that carried the money into dst. stop says why
+    via_tx is the deposit that carried the money into dst, and
+    partition_date/block_timestamp are when it happened. stop says why
     src was not expanded further, None when it was."""
     event_id: str
     hop: int
@@ -89,6 +97,7 @@ class Edge:
     amount: Fraction
     via_tx: str
     partition_date: date
+    block_timestamp: int
     stop: str | None = None
 
 
@@ -109,6 +118,7 @@ def seed_deposits(
             partition_date=source.partition_date,
             block_number=source.block_number,
             tx_index=source.tx_index,
+            block_timestamp=source.block_timestamp,
             amount=Fraction(source.amount),
             hop=1,
             event_id=outflow.tx_sid,
@@ -123,6 +133,7 @@ def seed_deposits(
             partition_date=lot.partition_date,
             block_number=lot.block_number,
             tx_index=lot.tx_index,
+            block_timestamp=lot.block_timestamp,
             amount=Fraction(lot.remaining),
             hop=1,
             event_id=lot.tx_sid,
@@ -184,6 +195,7 @@ def expand(
                     partition_date=source.partition_date,
                     block_number=source.block_number,
                     tx_index=source.tx_index,
+                    block_timestamp=source.block_timestamp,
                     amount=source.amount,
                     hop=deposit.hop + 1,
                     event_id=deposit.event_id,
@@ -202,6 +214,7 @@ def _edge(deposit: Deposit, src: str, amount: Fraction, stop: str | None) -> Edg
         amount=amount,
         via_tx=deposit.tx_sid,
         partition_date=deposit.partition_date,
+        block_timestamp=deposit.block_timestamp,
         stop=stop,
     )
 
@@ -251,6 +264,21 @@ def verify_conservation(edges: list[Edge]) -> list[str]:
     return messages
 
 
+def replay_seed_window(
+    conn: duckdb.DuckDBPyConnection,
+    seed_address: str,
+    window_start_ts: int,
+    before_ts: int | None = None,
+    token_sid: str | None = None,
+) -> tuple[list[PassbookEntry], WindowAttribution]:
+    """Read the seed's passbook and replay its window. The passbook comes
+    back too, verify_window needs it to reconcile the deposits."""
+    entries = fetch_passbook(conn, seed_address, token_sid, before_ts)
+    balances = running_balance(seed_address, entries)
+    replay_start = find_replay_start(entries, balances, window_start_ts)
+    return entries, attribute_window(entries, replay_start, window_start_ts)
+
+
 def build_inbound(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,
@@ -263,11 +291,9 @@ def build_inbound(
     """The whole inbound side of one query: replay the seed's window, then
     follow every explained event upstream. before_ts is the window end
     (exclusive), None meaning the end of the data."""
-    entries = fetch_passbook(conn, seed_address, token_sid, before_ts)
-    balances = running_balance(seed_address, entries)
-    replay_start = find_replay_start(entries, balances, window_start_ts)
-    window = attribute_window(entries, replay_start, window_start_ts)
-
+    _, window = replay_seed_window(
+        conn, seed_address, window_start_ts, before_ts, token_sid
+    )
     roots = seed_deposits(window, seed_address, window_start_ts)
     return expand(conn, chain, roots, limits, token_sid)
 
@@ -287,7 +313,7 @@ def print_edges(edges: list[Edge]) -> None:
             stop = f"  [{edge.stop}]" if edge.stop else ""
             print(f"  hop {edge.hop}  {edge.src} -> {edge.dst}  "
                   f"{edge.amount} ({float(edge.amount):.4f})  "
-                  f"via {edge.via_tx} ({edge.partition_date}){stop}")
+                  f"via {edge.via_tx} ({utc_time(edge.block_timestamp)}){stop}")
 
 
 def main() -> None:
@@ -314,24 +340,28 @@ def main() -> None:
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
     args = parser.parse_args()
 
-    def midnight_utc(d: date) -> int:
-        return int(datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc).timestamp())
-
-    window_start_ts = midnight_utc(args.window_start)
-    before_ts = (midnight_utc(args.window_end + timedelta(days=1))
-                 if args.window_end is not None else None)
+    window_start_ts, before_ts = window_bounds(args.window_start, args.window_end)
     limits = Limits(args.max_hops, args.min_amount, args.max_passbook_rows)
     chain = chains.get(args.chain)
 
     with db.connect(read_only=True) as conn:
-        edges = build_inbound(
-            conn, chain, args.address, window_start_ts, before_ts, args.token, limits
+        entries, window = replay_seed_window(
+            conn, args.address, window_start_ts, before_ts, args.token
         )
+        roots = seed_deposits(window, args.address, window_start_ts)
+        edges = expand(conn, chain, roots, limits, args.token)
 
     print_edges(edges)
-    problems = verify_conservation(edges)
-    print(f"\nConservation: {'ok' if not problems else str(len(problems)) + ' mismatches'}")
-    for message in problems:
+
+    unaccounted = verify_window(entries, window_start_ts, window)
+    print(f"\nIn-window deposits accounted for: "
+          f"{'yes' if not unaccounted else str(len(unaccounted)) + ' do not add up'}")
+    for message in unaccounted:
+        print(f"  {message}")
+
+    mismatches = verify_conservation(edges)
+    print(f"Conservation: {'ok' if not mismatches else str(len(mismatches)) + ' mismatches'}")
+    for message in mismatches:
         print(f"  {message}")
 
 

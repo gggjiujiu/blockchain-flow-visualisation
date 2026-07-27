@@ -9,10 +9,11 @@
 """
 
 import argparse
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 
 from backend import db
 from backend.engine.datasource import PassbookEntry, fetch_passbook
+from backend.timeutil import midnight_utc, utc_day, window_end_bound
 
 
 def running_balance(address_sid: str, entries: list[PassbookEntry]) -> list[int]:
@@ -62,9 +63,9 @@ def print_balances(
     print(f"{'#':>4} {'date':<12} {'block':>7} {'tx#':>4} {'net':>16} {'balance':>16}"
           f"  {'partition':<12}  tx_sid")
     for i, (entry, balance) in enumerate(zip(entries, balances)):
-        day = datetime.fromtimestamp(entry.block_timestamp, tz=timezone.utc).date()
+        day = utc_day(entry.block_timestamp)
         marker = "  <- zero" if balance == 0 else ""
-        print(f"{i:>4} {day.isoformat():<12} {entry.block_number:>7} {entry.tx_index:>4}"
+        print(f"{i:>4} {day:<12} {entry.block_number:>7} {entry.tx_index:>4}"
               f" {entry.net:>16} {balance:>16}"
               f"  {entry.partition_date.isoformat():<12}  {entry.tx_sid}{marker}")
     if replay_start == 0:
@@ -87,11 +88,8 @@ def main() -> None:
                              " irrelevant for inbound tracing and left out")
     args = parser.parse_args()
 
-    def midnight_utc(d: date) -> int:
-        return int(datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc).timestamp())
-
     window_ts = midnight_utc(args.window_start) if args.window_start is not None else None
-    before_ts = midnight_utc(args.window_end + timedelta(days=1)) if args.window_end is not None else None
+    before_ts = window_end_bound(args.window_end)
 
     with db.connect(read_only=True) as conn:
         entries = fetch_passbook(conn, args.address, args.token, before_ts)
