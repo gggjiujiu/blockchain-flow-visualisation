@@ -1,0 +1,236 @@
+from datetime import date
+from fractions import Fraction
+
+from backend.engine.inbound import (
+    MINT,
+    STOP_BELOW_THRESHOLD,
+    STOP_HOP_LIMIT,
+    STOP_MINT,
+    Edge,
+)
+from backend.sankey.assemble import (
+    Link,
+    LinkDetail,
+    LinkOrigin,
+    assemble,
+    origin_share,
+    to_dict,
+)
+from backend.sankey.nodes import Node
+
+DAY = date(2009, 1, 1)
+
+
+def edge(src: str = "B", dst: str = "A", amount: int | Fraction = 10, hop: int = 1,
+         event_id: str = "ev", via_tx: str = "dep", block_timestamp: int = 100,
+         stop: str | None = None) -> Edge:
+    return Edge(
+        event_id=event_id, hop=hop, src=src, dst=dst, amount=Fraction(amount),
+        via_tx=via_tx, partition_date=DAY, block_timestamp=block_timestamp, stop=stop,
+    )
+
+
+def test_one_edge_becomes_one_link_between_two_nodes():
+    graph = assemble([edge()])
+
+    assert set(graph.nodes) == {Node("0:A", "A", 0, "seed"), Node("1:B", "B", 1, "address")}
+    assert graph.links == [Link(
+        source="1:B", target="0:A", value=10.0, event_id="ev", hop=1, stop=None,
+        details=[LinkDetail("dep", 10.0, 100)],
+        origins=[LinkOrigin("1:B", 10.0)],
+    )]
+
+
+def test_same_payer_twice_in_one_event_merges_into_one_band():
+    # B paid into two deposits that funded the same outflow, so one band
+    # carries both and the deposits become its details
+    edges = [
+        edge(amount=1, via_tx="dep1", block_timestamp=100),
+        edge(amount=23, via_tx="dep2", block_timestamp=200),
+    ]
+    graph = assemble(edges)
+
+    assert graph.links == [Link(
+        source="1:B", target="0:A", value=24.0, event_id="ev", hop=1, stop=None,
+        details=[LinkDetail("dep1", 1.0, 100), LinkDetail("dep2", 23.0, 200)],
+        origins=[LinkOrigin("1:B", 24.0)],
+    )]
+
+
+def test_different_events_stay_apart_between_the_same_pair():
+    # the same two addresses, two causal chains: two bands, not one
+    edges = [edge(amount=2, event_id="ev1"), edge(amount=4, event_id="ev2")]
+    graph = assemble(edges)
+
+    assert {(link.event_id, link.value) for link in graph.links} == {
+        ("ev1", 2.0), ("ev2", 4.0),
+    }
+
+
+def test_different_stop_reasons_stay_apart():
+    # one share was traced further, the other was too small to follow;
+    # the front end draws those two ends differently
+    edges = [
+        edge(amount=9, via_tx="dep1"),
+        edge(amount=1, via_tx="dep2", stop="below threshold"),
+    ]
+    graph = assemble(edges)
+
+    assert {(link.value, link.stop) for link in graph.links} == {
+        (9.0, None), (1.0, "below threshold"),
+    }
+
+
+def test_same_address_at_two_hops_is_two_nodes():
+    # B pays the seed and also pays itself one hop further upstream
+    edges = [edge(src="B", dst="A", hop=1), edge(src="B", dst="B", hop=2)]
+    graph = assemble(edges)
+
+    assert {node.id for node in graph.nodes} == {"0:A", "1:B", "2:B"}
+    assert {(link.source, link.target) for link in graph.links} == {
+        ("1:B", "0:A"), ("2:B", "1:B"),
+    }
+
+
+def test_mint_node_is_marked():
+    graph = assemble([edge(src=MINT, hop=2, dst="B", stop=STOP_MINT)])
+
+    assert {(node.id, node.kind) for node in graph.nodes} == {
+        ("1:B", "address"), ("2:mint", "mint"),
+    }
+
+
+def test_a_band_carries_the_origins_behind_it():
+    # X and Y funded B, B paid the seed: the seed's band is 80% X, 20% Y
+    edges = [
+        edge(src="B", dst="A", amount=10),
+        edge(src="X", dst="B", amount=8, hop=2, stop=STOP_HOP_LIMIT),
+        edge(src="Y", dst="B", amount=2, hop=2, stop=STOP_HOP_LIMIT),
+    ]
+    graph = assemble(edges)
+    paid_to_seed = next(link for link in graph.links if link.target == "0:A")
+
+    assert paid_to_seed.origins == [
+        LinkOrigin("2:X", 8.0), LinkOrigin("2:Y", 2.0),
+    ]
+
+
+def test_the_blend_carries_into_every_band_an_address_pays():
+    # B holds 80% X and 20% Y, and pays it out twice; each payment is the
+    # same blend, since money has no markings
+    edges = [
+        edge(src="B", dst="A", amount=5, via_tx="dep1"),
+        edge(src="B", dst="A", amount=5, via_tx="dep2", event_id="ev2"),
+        edge(src="X", dst="B", amount=8, hop=2, stop=STOP_HOP_LIMIT),
+        edge(src="Y", dst="B", amount=2, hop=2, stop=STOP_HOP_LIMIT),
+        edge(src="X", dst="B", amount=8, hop=2, event_id="ev2", stop=STOP_HOP_LIMIT),
+        edge(src="Y", dst="B", amount=2, hop=2, event_id="ev2", stop=STOP_HOP_LIMIT),
+    ]
+    graph = assemble(edges)
+    paid_to_seed = [link for link in graph.links if link.target == "0:A"]
+
+    for link in paid_to_seed:
+        assert link.origins == [LinkOrigin("2:X", 4.0), LinkOrigin("2:Y", 1.0)]
+
+
+def test_an_origin_reaches_across_three_hops():
+    edges = [
+        edge(src="B", dst="A", amount=6),
+        edge(src="C", dst="B", amount=6, hop=2),
+        edge(src="D", dst="C", amount=6, hop=3, stop=STOP_HOP_LIMIT),
+    ]
+    graph = assemble(edges)
+    paid_to_seed = next(link for link in graph.links if link.target == "0:A")
+
+    assert paid_to_seed.origins == [LinkOrigin("3:D", 6.0)]
+
+
+def test_events_do_not_borrow_each_other_s_origins():
+    # the same pair of addresses in two events, funded from two places
+    edges = [
+        edge(src="B", dst="A", amount=4, event_id="ev1"),
+        edge(src="B", dst="A", amount=6, event_id="ev2"),
+        edge(src="X", dst="B", amount=4, hop=2, event_id="ev1", stop=STOP_HOP_LIMIT),
+        edge(src="Y", dst="B", amount=6, hop=2, event_id="ev2", stop=STOP_HOP_LIMIT),
+    ]
+    graph = assemble(edges)
+    by_event = {link.event_id: link for link in graph.links if link.target == "0:A"}
+
+    assert by_event["ev1"].origins == [LinkOrigin("2:X", 4.0)]
+    assert by_event["ev2"].origins == [LinkOrigin("2:Y", 6.0)]
+
+
+def test_a_mint_is_an_origin():
+    edges = [
+        edge(src="B", dst="A", amount=50),
+        edge(src=MINT, dst="B", amount=50, hop=2, stop=STOP_MINT),
+    ]
+    graph = assemble(edges)
+    paid_to_seed = next(link for link in graph.links if link.target == "0:A")
+
+    assert paid_to_seed.origins == [LinkOrigin("2:mint", 50.0)]
+
+
+def test_a_stopped_share_starts_where_it_stopped():
+    # B's 1 was too small to follow, so it starts at B; the 9 that was
+    # followed comes from X
+    edges = [
+        edge(src="B", dst="A", amount=9, via_tx="dep1"),
+        edge(src="B", dst="A", amount=1, via_tx="dep2", stop=STOP_BELOW_THRESHOLD),
+        edge(src="X", dst="B", amount=9, hop=2, stop=STOP_HOP_LIMIT),
+    ]
+    graph = assemble(edges)
+    followed = next(link for link in graph.links if link.stop is None)
+    stopped = next(link for link in graph.links if link.stop == STOP_BELOW_THRESHOLD)
+
+    assert followed.origins == [LinkOrigin("2:X", 9.0)]
+    assert stopped.origins == [LinkOrigin("1:B", 1.0)]
+
+
+def test_origin_share_of_a_stopped_edge_is_its_own_payer():
+    stopped = edge(amount=8, stop=STOP_HOP_LIMIT)
+
+    assert origin_share(stopped, {"2:X": Fraction(8)}, "1:B") == {"1:B": Fraction(8)}
+
+
+def test_origin_share_with_nothing_upstream_is_its_own_payer():
+    assert origin_share(edge(amount=5), {}, "1:B") == {"1:B": Fraction(5)}
+
+
+def test_origin_share_scales_the_payer_s_blend_to_this_edge():
+    upstream = {"2:X": Fraction(5), "2:Y": Fraction(3), "2:Z": Fraction(2)}
+
+    assert origin_share(edge(amount=4), upstream, "1:B") == {
+        "2:X": Fraction(2), "2:Y": Fraction(6, 5), "2:Z": Fraction(4, 5),
+    }
+
+
+def test_origin_share_stays_exact_when_the_split_does_not_divide():
+    upstream = {"2:X": Fraction(2), "2:Y": Fraction(1)}
+    share = origin_share(edge(amount=1), upstream, "1:B")
+
+    assert share == {"2:X": Fraction(2, 3), "2:Y": Fraction(1, 3)}
+    assert sum(share.values()) == 1
+
+
+def test_fractional_amounts_become_floats():
+    graph = assemble([edge(amount=Fraction(23, 24))])
+
+    assert graph.links[0].value == 23 / 24
+
+
+def test_to_dict_is_json_shaped():
+    graph = assemble([edge(stop=STOP_HOP_LIMIT)])
+    data = to_dict(graph)
+
+    assert {"id": "0:A", "address": "A", "hop": 0, "kind": "seed"} in data["nodes"]
+    assert data["links"][0]["details"] == [
+        {"via_tx": "dep", "amount": 10.0, "block_timestamp": 100},
+    ]
+    assert data["links"][0]["origins"] == [{"origin": "1:B", "amount": 10.0}]
+
+
+def test_empty_edge_list():
+    graph = assemble([])
+
+    assert (graph.nodes, graph.links) == ([], [])

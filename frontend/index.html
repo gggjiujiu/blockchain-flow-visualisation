@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inbound flows</title>
+<script src="vendor/d3.v7.min.js"></script>
+<script src="vendor/d3-sankey.min.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --surface:        #fcfcfb;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --node:           #6b6a66;
+    --node-seed:      #2f2e2b;
+    --series-1: #2a78d6;  /* blue */
+    --series-2: #eb6834;  /* orange */
+    --series-3: #1baf7a;  /* aqua */
+    --series-4: #eda100;  /* yellow */
+    --series-5: #e87ba4;  /* magenta */
+    --series-6: #008300;  /* green */
+    --series-other: #8a8a85;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface:        #1a1a19;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --node:           #8f8e88;
+      --node-seed:      #d8d7cf;
+      --series-1: #3987e5;
+      --series-2: #d95926;
+      --series-3: #199e70;
+      --series-4: #c98500;
+      --series-5: #d55181;
+      --series-6: #008300;
+      --series-other: #7a7a74;
+    }
+  }
+
+  body {
+    font: 13px system-ui, sans-serif;
+    margin: 24px;
+    background: var(--surface);
+    color: var(--text-primary);
+  }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  p.meta { color: var(--text-secondary); margin: 0 0 16px; }
+
+  #legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
+  #legend div { display: flex; align-items: center; gap: 6px; }
+  #legend span.swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  #legend span.label { color: var(--text-secondary); }
+
+  .node rect { fill: var(--node); }
+  .node rect.seed { fill: var(--node-seed); }
+  .node text { fill: var(--text-primary); font-size: 11px; }
+  .link { fill: none; stroke-opacity: .55; }
+  .link.stopped { stroke-dasharray: 5 4; }
+  .link:hover { stroke-opacity: .85; }
+
+  #tip {
+    position: fixed; pointer-events: none; opacity: 0;
+    max-width: 340px; padding: 8px 10px; border-radius: 6px;
+    background: var(--text-primary); color: var(--surface);
+    font-size: 12px; line-height: 1.5;
+  }
+  #tip b { font-weight: 600; }
+  #tip .dim { opacity: .7; }
+</style>
+</head>
+<body>
+<h1>Inbound flows</h1>
+<p class="meta"><select id="file"></select> <span id="meta">loading…</span></p>
+<div id="legend"></div>
+<svg id="chart"></svg>
+<div id="tip"></div>
+
+<script>
+const NODE_WIDTH = 14;
+const NODE_PADDING = 16;
+const MARGIN = { top: 10, right: 250, bottom: 10, left: 250 };
+const MAX_COLOURED_ORIGINS = 6;
+
+const style = getComputedStyle(document.documentElement);
+const SERIES = [1, 2, 3, 4, 5, 6].map(i => style.getPropertyValue(`--series-${i}`).trim());
+const OTHER = style.getPropertyValue("--series-other").trim();
+
+// Satoshi to BTC, trailing zeros trimmed: 2400000000 -> "24 BTC".
+const btc = satoshi => `${parseFloat((satoshi / 1e8).toFixed(8))} BTC`;
+const shortId = id => id.length > 18 ? `${id.slice(0, 10)}…${id.slice(-4)}` : id;
+const utc = seconds => new Date(seconds * 1000).toISOString().replace("T", " ").slice(0, 19);
+
+function shortAddress(address) {
+  if (address === "mint") return "⛏ mint";
+  return address.length > 22 ? `${address.slice(0, 14)}…${address.slice(-6)}` : address;
+}
+
+// All mints are the same story, new money, so they share one colour
+// however many hops out they sit.
+const originKey = (originId, kindOf) => kindOf(originId) === "mint" ? "mint" : originId;
+
+// Colour by origin: slots are handed out to the largest origins first and
+// never cycled, so an origin keeps its colour as the picture changes.
+//
+// Size is counted where money enters the picture, on the bands leaving an
+// origin, which is the only place origin and payer are the same node.
+// Counting every band instead would count the same satoshi again at each
+// hop it travels, and rank long chains above big ones.
+function buildPalette(links, kindOf) {
+  const totals = new Map();
+  for (const link of links) {
+    for (const origin of link.origins) {
+      if (origin.origin !== link.source) continue;
+      const key = originKey(origin.origin, kindOf);
+      totals.set(key, (totals.get(key) ?? 0) + origin.amount);
+    }
+  }
+  const ranked = [...totals].sort((a, b) => b[1] - a[1]);
+  const colours = new Map();
+  ranked.forEach(([key], index) => {
+    colours.set(key, index < MAX_COLOURED_ORIGINS ? SERIES[index] : OTHER);
+  });
+  return { colours, ranked };
+}
+
+// One colour per band: the origins blended in the proportions they arrive
+// in, mixed in Lab so the result reads as a real mixture rather than a
+// muddy average of RGB numbers.
+function blend(link, colours, kindOf) {
+  let l = 0, a = 0, b = 0, weight = 0;
+  for (const origin of link.origins) {
+    const lab = d3.lab(colours.get(originKey(origin.origin, kindOf)) ?? OTHER);
+    l += lab.l * origin.amount;
+    a += lab.a * origin.amount;
+    b += lab.b * origin.amount;
+    weight += origin.amount;
+  }
+  if (!weight) return OTHER;
+  return d3.lab(l / weight, a / weight, b / weight).formatHex();
+}
+
+const tip = d3.select("#tip");
+
+function showTip(event, html) {
+  tip.html(html).style("opacity", 1)
+     .style("left", `${Math.min(event.clientX + 14, window.innerWidth - 360)}px`)
+     .style("top", `${event.clientY + 14}px`);
+}
+
+function linkTip(link, addressOf, kindOf) {
+  const parts = link.origins.map(origin => {
+    const key = originKey(origin.origin, kindOf);
+    const name = key === "mint" ? "⛏ mint" : shortId(addressOf(origin.origin));
+    return `<div>${name} <span class="dim">${(origin.amount / link.value * 100).toFixed(1)}%
+            · ${btc(origin.amount)}</span></div>`;
+  });
+  // One line per deposit. The same deposit can appear twice in a band,
+  // once for each downstream payment it was traced for, so add those up.
+  const byTx = new Map();
+  for (const detail of link.details) {
+    const seen = byTx.get(detail.via_tx);
+    byTx.set(detail.via_tx, {
+      block_timestamp: detail.block_timestamp,
+      amount: (seen?.amount ?? 0) + detail.amount,
+    });
+  }
+  const deposits = [...byTx].map(([via_tx, detail]) =>
+    `<div class="dim">${utc(detail.block_timestamp)} · ${btc(detail.amount)} · ${shortId(via_tx)}</div>`);
+
+  return `<b>${btc(link.value)}</b>
+          ${link.stop ? `<span class="dim">· ${link.stop}</span>` : ""}
+          <div class="dim">event ${shortId(link.event_id)}</div>
+          <div style="margin-top:6px"><b>from</b></div>${parts.join("")}
+          <div style="margin-top:6px"><b>deposits</b></div>${deposits.join("")}`;
+}
+
+function draw(graph) {
+  const addressOf = id => graph.nodes.find(node => node.id === id)?.address ?? id;
+  const kindOf = id => graph.nodes.find(node => node.id === id)?.kind ?? "address";
+  const { colours, ranked } = buildPalette(graph.links, kindOf);
+
+  d3.select("#legend").selectAll("div")
+    .data(ranked)
+    .join("div")
+    .html(([key, total]) => `
+      <span class="swatch" style="background:${colours.get(key)}"></span>
+      <span class="label">${key === "mint" ? "⛏ mint" : shortId(addressOf(key))} · ${btc(total)}</span>`);
+
+  const maxHop = d3.max(graph.nodes, d => d.hop);
+  const height = graph.nodes.length * (NODE_PADDING + 20) + MARGIN.top + MARGIN.bottom;
+  const width = Math.min(window.innerWidth - 48, 1400);
+  const svg = d3.select("#chart").attr("width", width).attr("height", height);
+
+  // Hop decides the column: the seed (hop 0) on the right, each hop
+  // further upstream one column to its left. Letting the layout work it
+  // out instead would put a payer we simply stopped following in the
+  // leftmost column, as if it were a source.
+  const layout = d3.sankey()
+    .nodeId(d => d.id)
+    .nodeAlign(d => maxHop - d.hop)
+    .nodeWidth(NODE_WIDTH)
+    .nodePadding(NODE_PADDING)
+    .extent([[MARGIN.left, MARGIN.top], [width - MARGIN.right, height - MARGIN.bottom]]);
+
+  // The layout mutates what it is given, so hand it a copy.
+  const { nodes, links } = layout({
+    nodes: graph.nodes.map(d => ({ ...d })),
+    links: graph.links.map(d => ({ ...d })),
+  });
+
+  svg.append("g")
+    .selectAll("path")
+    .data(links)
+    .join("path")
+      .attr("class", d => d.stop ? "link stopped" : "link")
+      .attr("d", d3.sankeyLinkHorizontal())
+      .attr("stroke", d => blend(d, colours, kindOf))
+      .attr("stroke-width", d => Math.max(1, d.width))
+      .on("mousemove", (event, d) => showTip(event, linkTip(d, addressOf, kindOf)))
+      .on("mouseleave", () => tip.style("opacity", 0));
+
+  const node = svg.append("g").selectAll("g").data(nodes).join("g").attr("class", "node");
+
+  node.append("rect")
+      .attr("x", d => d.x0)
+      .attr("y", d => d.y0)
+      .attr("width", d => d.x1 - d.x0)
+      .attr("height", d => Math.max(1, d.y1 - d.y0))
+      .attr("class", d => d.kind)
+      .attr("fill", d => d.kind === "mint" ? colours.get("mint") : null)
+      .on("mousemove", (event, d) => showTip(event,
+        `<b>${d.address}</b><div class="dim">hop ${d.hop} · ${btc(d.value)}</div>`))
+      .on("mouseleave", () => tip.style("opacity", 0));
+
+  // Labels sit outside the diagram: upstream columns to the left of their
+  // node, the seed to its right, so nothing overlaps the bands.
+  node.append("text")
+      .attr("x", d => d.hop === 0 ? d.x1 + 6 : d.x0 - 6)
+      .attr("y", d => (d.y0 + d.y1) / 2)
+      .attr("dy", "0.35em")
+      .attr("text-anchor", d => d.hop === 0 ? "start" : "end")
+      .text(d => shortAddress(d.address));
+}
+
+const meta = document.getElementById("meta");
+const picker = document.getElementById("file");
+
+// Every graph*.json sitting in data/, read off the directory listing a
+// plain file server gives back. Handy while data is being regenerated;
+// once this page talks to an API the listing goes and the file name
+// becomes a query instead.
+async function dataFiles() {
+  const response = await fetch("data/");
+  if (!response.ok) return [];
+  const listing = await response.text();
+  const names = [...listing.matchAll(/href="([^"]*graph[^"/]*\.json)"/g)]
+    .map(match => decodeURIComponent(match[1]));
+  return [...new Set(names)].sort();
+}
+
+async function load(file) {
+  meta.textContent = "loading…";
+  d3.select("#chart").selectAll("*").remove();
+  d3.select("#legend").selectAll("*").remove();
+  try {
+    // The query keeps the browser from serving the copy it read before
+    // the file was regenerated.
+    const response = await fetch(`data/${file}?t=${Date.now()}`);
+    const graph = await response.json();
+    meta.textContent = `${graph.nodes.length} nodes, ${graph.links.length} links`;
+    draw(graph);
+  } catch (error) {
+    meta.textContent = `could not load data/${file}: ${error}`;
+  }
+}
+
+dataFiles().then(files => {
+  const wanted = new URLSearchParams(location.search).get("data");
+  const choices = files.length ? files : ["graph.json"];
+  const initial = choices.includes(wanted) ? wanted : choices[0];
+
+  picker.innerHTML = choices
+    .map(file => `<option${file === initial ? " selected" : ""}>${file}</option>`)
+    .join("");
+  picker.onchange = () => {
+    history.replaceState(null, "", `?data=${picker.value}`);
+    load(picker.value);
+  };
+  load(initial);
+});
+</script>
+</body>
+</html>

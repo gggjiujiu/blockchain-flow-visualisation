@@ -15,10 +15,12 @@ produce the edge list a Sankey is drawn from.
 """
 
 import argparse
+import json
 from collections import deque
 from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
+from pathlib import Path
 
 import duckdb
 
@@ -338,6 +340,8 @@ def main() -> None:
                         help="treat a longer passbook as a high-traffic address"
                              " (default %(default)s)")
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
+    parser.add_argument("--json", default=None, metavar="PATH",
+                        help="also write the Sankey graph (nodes and links) to this file")
     args = parser.parse_args()
 
     window_start_ts, before_ts = window_bounds(args.window_start, args.window_end)
@@ -363,6 +367,17 @@ def main() -> None:
     print(f"Conservation: {'ok' if not mismatches else str(len(mismatches)) + ' mismatches'}")
     for message in mismatches:
         print(f"  {message}")
+
+    if args.json is not None:
+        # Imported here: the assembler reads this module's Edge, so a
+        # top-level import would be a cycle.
+        from backend.sankey.assemble import assemble, to_dict
+
+        graph = assemble(edges)
+        path = Path(args.json)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(to_dict(graph), indent=2))
+        print(f"\nWrote {path}: {len(graph.nodes)} nodes, {len(graph.links)} links")
 
 
 if __name__ == "__main__":
