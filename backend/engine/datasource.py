@@ -76,28 +76,41 @@ def fetch_passbook_until(
 def fetch_bounded_passbook(
     conn: duckdb.DuckDBPyConnection,
     address_sid: str,
-    until_block: int,
-    until_tx_index: int,
     max_rows: int,
     token_sid: str | None = None,
+    until_block: int | None = None,
+    until_tx_index: int | None = None,
+    before_ts: int | None = None,
 ) -> list[PassbookEntry] | None:
-    """The same slice as fetch_passbook_until, or None when the address
-    already has more than max_rows entries by that position.
+    """A counterparty's passbook, or None when it holds more than max_rows
+    entries within the bounds given.
+
+    Two bounds are available and either may be left out. until_block with
+    until_tx_index stops at a position, which is what tracing a payer's
+    own funding needs; before_ts (exclusive) stops at a time, which is
+    what following money forward to the window end needs.
 
     Reads at most max_rows + 1 rows, so turning down a high-traffic address
     costs no more than reading an ordinary one, however many years of
     history sits behind it. The cap is also why the query is unsorted: an
     ORDER BY would read the whole range before cutting it down. Anything
     under the cap is the complete slice, so it is sorted here instead."""
+    if (until_block is None) != (until_tx_index is None):
+        raise ValueError("until_block and until_tx_index must be given together")
+
     rows = conn.execute("""
         SELECT block_number, tx_index, tx_sid, net_amount,
                block_timestamp, partition_date
         FROM ledger
         WHERE address_sid = ?
           AND token_sid = COALESCE(?, token_sid)
-          AND (block_number, tx_index) <= (?, ?)
+          AND (? IS NULL OR (block_number, tx_index) <= (?, ?))
+          AND (? IS NULL OR block_timestamp < ?)
         LIMIT ?
-    """, [address_sid, token_sid, until_block, until_tx_index, max_rows + 1]).fetchall()
+    """, [address_sid, token_sid,
+          until_block, until_block, until_tx_index,
+          before_ts, before_ts,
+          max_rows + 1]).fetchall()
 
     if len(rows) > max_rows:
         return None

@@ -146,6 +146,41 @@ def attribute_window(
     return WindowAttribution(outflows=results, final_queue=queue)
 
 
+def trace_lot_forward(
+    entries: list[PassbookEntry], replay_start: int, tx_sid: str
+) -> list[tuple[PassbookEntry, int]]:
+    """Replay forward and watch one deposit being spent.
+
+    Returns the outflows that drew on the deposit tx_sid brought in, with
+    the amount each took from it, in passbook order.
+
+    entries must run past that deposit, since the point is what happened
+    afterwards; the caller decides how far. The walk stops once the deposit 
+    is spent to the last unit: a drained lot leaves the queue, so no later 
+    outflow can take from it."""
+    queue: list[QueueLot] = []
+    taken: list[tuple[PassbookEntry, int]] = []
+    deposited, spent = None, 0
+
+    for entry in entries[replay_start:]:
+        if entry.net > 0:
+            queue.append(QueueLot(
+                entry.tx_sid, entry.partition_date,
+                entry.block_number, entry.tx_index,
+                entry.block_timestamp, entry.net, entry.net,
+            ))
+            if entry.tx_sid == tx_sid:
+                deposited = entry.net
+        elif entry.net < 0:
+            for source in _drain_fifo(queue, -entry.net):
+                if source.tx_sid == tx_sid:
+                    taken.append((entry, source.amount))
+                    spent += source.amount
+            if spent == deposited:
+                break
+    return taken
+
+
 def harvest_residuals(
     queue: list[QueueLot], window_start_ts: int
 ) -> list[QueueLot]:

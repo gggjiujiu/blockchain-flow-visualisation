@@ -56,9 +56,10 @@
   .node rect { fill: var(--node); }
   .node rect.seed { fill: var(--node-seed); }
   .node text { fill: var(--text-primary); font-size: 11px; }
-  .link { fill: none; stroke-opacity: .55; }
+  .link { fill: none; stroke-opacity: .55; cursor: pointer; transition: stroke-opacity .12s; }
   .link.stopped { stroke-dasharray: 5 4; }
   .link:hover { stroke-opacity: .85; }
+  .link.faded { stroke-opacity: .07; }
 
   #tip {
     position: fixed; pointer-events: none; opacity: 0;
@@ -210,7 +211,7 @@ function draw(graph) {
     links: graph.links.map(d => ({ ...d })),
   });
 
-  svg.append("g")
+  const band = svg.append("g")
     .selectAll("path")
     .data(links)
     .join("path")
@@ -220,6 +221,24 @@ function draw(graph) {
       .attr("stroke-width", d => Math.max(1, d.width))
       .on("mousemove", (event, d) => showTip(event, linkTip(d, addressOf, kindOf)))
       .on("mouseleave", () => tip.style("opacity", 0));
+
+  // Bands of one event are never merged, so a chain reads as several
+  // separate bands. Lighting the whole event at once is what puts them
+  // back together: hover to follow one, click to keep it lit.
+  let pinned = null;
+
+  function highlight(hovered) {
+    const chain = hovered ?? pinned;
+    band.classed("faded", d => chain !== null && d.event_id !== chain);
+  }
+
+  band
+    .on("mouseover", (_, d) => highlight(d.event_id))
+    .on("mouseout", () => highlight(null))
+    .on("click", (_, d) => {
+      pinned = pinned === d.event_id ? null : d.event_id;
+      highlight(null);
+    });
 
   const node = svg.append("g").selectAll("g").data(nodes).join("g").attr("class", "node");
 
@@ -269,7 +288,9 @@ async function load(file) {
     // the file was regenerated.
     const response = await fetch(`data/${file}?t=${Date.now()}`);
     const graph = await response.json();
-    meta.textContent = `${graph.nodes.length} nodes, ${graph.links.length} links`;
+    const events = new Set(graph.links.map(link => link.event_id)).size;
+    meta.textContent = `${graph.nodes.length} nodes, ${graph.links.length} links, `
+      + `${events} events · hover a band to follow its chain, click to keep it lit`;
     draw(graph);
   } catch (error) {
     meta.textContent = `could not load data/${file}: ${error}`;

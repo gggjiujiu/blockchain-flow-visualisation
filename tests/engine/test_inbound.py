@@ -52,8 +52,9 @@ def stub(monkeypatch):
             total = sum(weight for _, weight in weights)
             return [(payer, Fraction(amount * weight, total)) for payer, weight in weights]
 
-        def fake_fetch_bounded_passbook(conn, address, until_block, until_tx_index,
-                                       max_rows, token_sid=None):
+        def fake_fetch_bounded_passbook(conn, address, max_rows, token_sid=None,
+                                        until_block=None, until_tx_index=None,
+                                        before_ts=None):
             length = rows.get(address, 1)
             return None if length > max_rows else [f"{address} passbook"]
 

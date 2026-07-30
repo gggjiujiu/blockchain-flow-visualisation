@@ -9,6 +9,7 @@ from backend.engine.queue_replay import (
     attribute_outflow,
     attribute_window,
     harvest_residuals,
+    trace_lot_forward,
     verify_window,
 )
 
@@ -206,3 +207,25 @@ def test_verify_window_reports_a_deposit_that_does_not_add_up(make_entry):
     assert verify_window(entries, 0, tampered) == [
         "tx0: deposited 6, spent 2, residual 3, off by 1",
     ]
+
+
+def test_trace_lot_forward_reports_the_outflows_that_drew_on_a_deposit(make_entry):
+    # tx0 deposits 5, tx1 takes 2 of it and tx2 the other 3
+    entries = [make_entry(0, 5), make_entry(1, -2), make_entry(2, -3)]
+
+    assert trace_lot_forward(entries, 0, "tx0") == [(entries[1], 2), (entries[2], 3)]
+
+
+def test_trace_lot_forward_ignores_outflows_that_took_older_money(make_entry):
+    # FIFO empties tx0 before reaching tx1, the deposit being watched
+    entries = [make_entry(0, 4), make_entry(1, 5), make_entry(2, -4)]
+
+    assert trace_lot_forward(entries, 0, "tx1") == []
+
+
+def test_trace_lot_forward_stops_once_the_deposit_is_spent(make_entry):
+    # the deposit is gone after tx1; tx2 would raise on an empty queue if
+    # the walk carried on, so reaching the end proves it stopped
+    entries = [make_entry(0, 3), make_entry(1, -3), make_entry(2, -9)]
+
+    assert trace_lot_forward(entries, 0, "tx0") == [(entries[1], 3)]
