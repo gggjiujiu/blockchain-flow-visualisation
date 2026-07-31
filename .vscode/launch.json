@@ -11,7 +11,7 @@
         "--chain", "bitcoin",
         "--window-start", "2009-01-09",
         "--window-end", "2009-01-15",
-        "--max-hops", "2",
+        "--max-in-hops", "2",
         "--json", "frontend/data/graph.json"
       ],
       "cwd": "${workspaceFolder}",

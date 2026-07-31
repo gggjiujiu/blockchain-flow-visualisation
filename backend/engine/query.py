@@ -81,7 +81,7 @@ def print_edges(edges: list[Edge]) -> None:
 def main() -> None:
     """Usage:
       python -m backend.engine.query ADDR --chain bitcoin \\
-          --window-start 2009-01-10 --window-end 2009-01-20 --max-hops 2
+          --window-start 2009-01-10 --window-end 2009-01-20 --max-in-hops 2
     """
     parser = argparse.ArgumentParser(
         description="Trace a seed address's in-window money and print the edge list"
@@ -92,8 +92,12 @@ def main() -> None:
                         help="window start date (UTC, inclusive)")
     parser.add_argument("--window-end", type=date.fromisoformat, default=None,
                         help="window end date (UTC, inclusive); defaults to the end of the data")
-    parser.add_argument("--max-hops", type=int, default=Limits.max_hops,
-                        help="how far upstream to go (default %(default)s)")
+    parser.add_argument("--max-in-hops", type=int, default=Limits.max_in_hops,
+                        help="how far upstream to go, 0 for no inbound side"
+                             " (default %(default)s)")
+    parser.add_argument("--max-out-hops", type=int, default=Limits.max_out_hops,
+                        help="how far downstream to go, 0 for no outbound side"
+                             " (default %(default)s)")
     parser.add_argument("--min-amount", type=Fraction, default=Limits.min_amount,
                         help="drop edges below this amount (default %(default)s, no pruning)")
     parser.add_argument("--max-passbook-rows", type=int, default=Limits.max_passbook_rows,
@@ -105,7 +109,8 @@ def main() -> None:
     args = parser.parse_args()
 
     window_start_ts, before_ts = window_bounds(args.window_start, args.window_end)
-    limits = Limits(args.max_hops, args.min_amount, args.max_passbook_rows)
+    limits = Limits(args.max_in_hops, args.max_out_hops,
+                    args.min_amount, args.max_passbook_rows)
     chain = chains.get(args.chain)
 
     with db.connect(read_only=True) as conn:

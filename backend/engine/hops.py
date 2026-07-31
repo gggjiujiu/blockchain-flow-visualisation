@@ -1,16 +1,17 @@
-"""One hop away from the seed, in either direction.
+"""One hop away, in either direction, from a passbook already in hand.
 
-- Upstream (trace_spend): a payer put part of the money into a deposit we
-  are explaining. Replay their passbook up to that transaction to find
-  what funded their own spend.
-- Downstream (trace_onward): we handed money to someone. Replay their
-  passbook onward from that deposit to find which of their later outflows
-  spent it, and how much of it is still sitting there.
+- Upstream: a payer put part of the money into a deposit we are
+  explaining. Replay their passbook up to that transaction to find what
+  funded their own spend.
+- Downstream: we handed money to someone. Replay their passbook onward
+  from that deposit to find which of their later outflows spent it, and
+  how much of it is still sitting there.
 - Either way the money being traced is usually only part of the
   counterparty's own spend or deposit, so every amount comes back scaled
   by that share.
-- trace_upstream is a thin wrapper that fetches the passbook before
-  calling trace_spend, for callers holding only an address and a position.
+- Neither function reads anything: the caller fetches the passbook, since
+  only the caller knows how far it needs to run and what to do with a
+  counterparty too busy to replay.
 """
 
 import argparse
@@ -23,11 +24,7 @@ import duckdb
 
 from backend import db
 from backend.engine.balance import find_replay_start, running_balance
-from backend.engine.datasource import (
-    PassbookEntry,
-    fetch_bounded_passbook,
-    fetch_passbook_until,
-)
+from backend.engine.datasource import PassbookEntry, fetch_bounded_passbook
 from backend.engine.queue_replay import attribute_outflow, trace_lot_forward
 from backend.timeutil import utc_time, window_end_bound
 
@@ -51,7 +48,7 @@ class SpentPortion:
 
 
 @dataclass(frozen=True)
-class OnwardTrail:
+class DownstreamTrail:
     """Where traced money went after it arrived.
 
     spent: the outflows that took it, in passbook order.
@@ -62,27 +59,6 @@ class OnwardTrail:
 
 
 def trace_upstream(
-    conn: duckdb.DuckDBPyConnection,
-    payer_address: str,
-    tx_sid: str,
-    block_number: int,
-    tx_index: int,
-    contribution: Fraction,
-    token_sid: str | None = None,
-) -> list[ScaledSource]:
-    """Find who funded payer_address's own net spend in the transaction at
-    (block_number, tx_index), scaled to the portion (contribution) that
-    actually funded the deposit being explained. Fetches the payer's
-    passbook itself; a caller holding one already calls trace_spend."""
-    entries = fetch_passbook_until(
-        conn, payer_address, block_number, tx_index, token_sid
-    )
-    return trace_spend(
-        entries, payer_address, tx_sid, block_number, tx_index, contribution
-    )
-
-
-def trace_spend(
     entries: list[PassbookEntry],
     payer_address: str,
     tx_sid: str,
@@ -90,7 +66,9 @@ def trace_spend(
     tx_index: int,
     contribution: Fraction,
 ) -> list[ScaledSource]:
-    """The same hop, computed from a passbook already in hand.
+    """Find who funded payer_address's own net spend in the transaction at
+    (block_number, tx_index), scaled to the portion (contribution) that
+    actually funded the deposit being explained.
 
     entries must end at the transaction being traced, which is what a
     fetch bounded by its position gives. Anything later has no business
@@ -140,14 +118,14 @@ def trace_spend(
     ]
 
 
-def trace_onward(
+def trace_downstream(
     entries: list[PassbookEntry],
     address: str,
     tx_sid: str,
     block_number: int,
     tx_index: int,
     contribution: Fraction,
-) -> OnwardTrail:
+) -> DownstreamTrail:
     """Find where money we handed to `address` went next.
 
     entries is that address's passbook running past the deposit, usually
@@ -190,7 +168,7 @@ def trace_onward(
         SpentPortion(outflow, taken * ratio)
         for outflow, taken in trace_lot_forward(entries, replay_start, tx_sid)
     ]
-    return OnwardTrail(
+    return DownstreamTrail(
         spent=spent,
         remaining=contribution - sum((portion.amount for portion in spent), Fraction(0)),
     )
@@ -211,7 +189,7 @@ def main() -> None:
     """Usage:
       python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --upstream
           who funded that address's own spend in the transaction
-      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --onward \\
+      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --downstream \\
           --window-end 2009-01-15
           which of its later outflows spent the money it received there
     """
@@ -225,7 +203,7 @@ def main() -> None:
     parser.add_argument("amount", type=Fraction,
                         help="portion being traced, e.g. 3/2 or 5")
     parser.add_argument("--window-end", type=date.fromisoformat, default=None,
-                        help="--onward only: replay no further than this date"
+                        help="--downstream only: replay no further than this date"
                              " (UTC, inclusive); defaults to the end of the data")
     parser.add_argument("--max-passbook-rows", type=int, default=100_000,
                         help="give up on a longer passbook"
@@ -234,7 +212,7 @@ def main() -> None:
     direction = parser.add_mutually_exclusive_group(required=True)
     direction.add_argument("--upstream", action="store_true",
                            help="the amount was spent there: find what funded it")
-    direction.add_argument("--onward", action="store_true",
+    direction.add_argument("--downstream", action="store_true",
                            help="the amount was received there: find where it went next")
     args = parser.parse_args()
 
@@ -242,7 +220,7 @@ def main() -> None:
         if args.upstream:
             _print_upstream(conn, args)
         else:
-            _print_onward(conn, args)
+            _print_downstream(conn, args)
 
 
 def _print_upstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> None:
@@ -250,7 +228,7 @@ def _print_upstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -
     if entries is None:
         return
 
-    sources = trace_spend(
+    sources = trace_upstream(
         entries, args.address, args.tx_sid,
         args.block_number, args.tx_index, args.amount,
     )
@@ -267,8 +245,9 @@ def _bounded_passbook(
     conn: duckdb.DuckDBPyConnection, args: argparse.Namespace, until_position: bool
 ) -> list[PassbookEntry] | None:
     """The counterparty's passbook, bounded the way the direction needs:
-    upstream stops at the traced transaction, onward runs past it to the
-    window end. Prints why and returns None when the address is too busy."""
+    upstream stops at the traced transaction, downstream runs past it to
+    the window end. Prints why and returns None when the address is too
+    busy."""
     entries = fetch_bounded_passbook(
         conn, args.address, args.max_passbook_rows, args.token,
         until_block=args.block_number if until_position else None,
@@ -281,12 +260,12 @@ def _bounded_passbook(
     return entries
 
 
-def _print_onward(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> None:
+def _print_downstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> None:
     entries = _bounded_passbook(conn, args, until_position=False)
     if entries is None:
         return
 
-    trail = trace_onward(
+    trail = trace_downstream(
         entries, args.address, args.tx_sid,
         args.block_number, args.tx_index, args.amount,
     )

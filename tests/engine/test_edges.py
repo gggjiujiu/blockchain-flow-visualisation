@@ -27,6 +27,26 @@ def test_verify_conservation_ignores_stopped_edges():
     assert verify_conservation(edges) == []
 
 
+def test_verify_conservation_allows_a_downstream_address_to_hold_money_back():
+    # R was handed 6 and passed on 4: the other 2 is unspent or the fee
+    edges = [
+        Edge("ev", 0, "A", "R", Fraction(6), "out", DAY, 0),
+        Edge("ev", -1, "R", "T", Fraction(4), "r1", DAY, 0, STOP_HOP_LIMIT),
+    ]
+    assert verify_conservation(edges) == []
+
+
+def test_verify_conservation_reports_a_downstream_address_paying_out_too_much():
+    # R cannot pass on 7 of the 6 it was handed
+    edges = [
+        Edge("ev", 0, "A", "R", Fraction(6), "out", DAY, 0),
+        Edge("ev", -1, "R", "T", Fraction(7), "r1", DAY, 0, STOP_HOP_LIMIT),
+    ]
+    assert verify_conservation(edges) == [
+        "ev hop -1 R: received 6, passed on 7",
+    ]
+
+
 def test_verify_conservation_separates_events():
     # same two addresses, two events: each chain balances on its own
     edges = [

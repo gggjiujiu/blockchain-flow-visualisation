@@ -30,7 +30,7 @@ from backend.engine.edges import (
     Edge,
     Limits,
 )
-from backend.engine.hops import trace_spend
+from backend.engine.hops import trace_upstream
 from backend.engine.queue_replay import WindowAttribution, harvest_residuals
 
 STOP_MINT = "mint"
@@ -112,7 +112,11 @@ def expand(
     """Open every deposit, hop by hop, until the limits stop it.
 
     Breadth first: every deposit at one hop is opened before the next hop
-    starts."""
+    starts. A hop limit of 0 asks for no left side at all, which is no
+    edges rather than one layer of stopped ones."""
+    if limits.max_in_hops <= 0:
+        return []
+
     edges: list[Edge] = []
     pending = deque(roots)
 
@@ -143,7 +147,7 @@ def expand(
             edges.append(_edge(deposit, payer, share, stop))
             if entries is None:
                 continue
-            sources = trace_spend(
+            sources = trace_upstream(
                 entries, payer, deposit.tx_sid, deposit.block_number,
                 deposit.tx_index, share,
             )
@@ -185,6 +189,6 @@ def _stop_reason(deposit: Deposit, share: Fraction, limits: Limits) -> str | Non
         return STOP_SPENT_RESIDUAL
     if share < limits.min_amount:
         return STOP_BELOW_THRESHOLD
-    if deposit.hop >= limits.max_hops:
+    if deposit.hop >= limits.max_in_hops:
         return STOP_HOP_LIMIT
     return None

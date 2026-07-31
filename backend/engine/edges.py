@@ -28,13 +28,15 @@ STOP_HIGH_TRAFFIC = "high-traffic address"
 class Limits:
     """Where expansion stops.
 
-    max_hops: how far upstream to go, 1 being the payers of the seed.
+    max_in_hops / max_out_hops: how far each side goes, 1 being the seed's
+    own payers on the left and its own recipients on the right. 0 leaves
+    that side out of the picture entirely.
     min_amount: an edge carrying less than this is not followed; 0 keeps
     everything.
-    max_passbook_rows: a payer whose passbook is already longer than this
-    by the transaction being traced is left as a terminal node instead of
-    being replayed."""
-    max_hops: int = 3
+    max_passbook_rows: a counterparty whose passbook is longer than this
+    is left as a terminal node instead of being replayed."""
+    max_in_hops: int = 1
+    max_out_hops: int = 1
     min_amount: Fraction | int = 0
     max_passbook_rows: int = 100_000
 
@@ -45,8 +47,10 @@ class Edge:
     causal chain of event_id. src sits one hop further from the seed than
     dst; a src of MINT is newly minted money with no payer behind it.
     via_tx is the deposit that carried the money into dst, and
-    partition_date/block_timestamp are when it happened. stop says why
-    src was not expanded further, None when it was."""
+    partition_date/block_timestamp are when it happened. stop says why the
+    outer end was not followed, None when it was: that is src going
+    upstream, where the question is who funded it, and dst going
+    downstream, where the question is where it went next."""
     event_id: str
     hop: int
     src: str
@@ -59,18 +63,28 @@ class Edge:
 
 
 def verify_conservation(edges: list[Edge]) -> list[str]:
-    """Check that every expanded address passed on exactly what it received.
+    """Check that no address in the picture passed on more than it received.
 
-    For one event and hop, an address has edges going out (what it paid)
-    and edges coming in (who funded it), and the two sides must match to
-    the last unit. Stopped edges are left out of the outgoing side, nobody
-    went looking for their funding. Returns one message per mismatch,
-    empty when the edge list balances. The seed is skipped: what it paid
-    out is an outflow, not an edge."""
+    For one event and hop, an address has edges going out and edges coming
+    in, and what the two sides must add up to depends on the side of the
+    picture it sits on. Upstream, every unit an address passed on was
+    accounted for by asking who funded it, so the two sides must match
+    exactly. Downstream, an address keeps what it did not spend by the
+    window's end and loses a little to fees, so it may pass on less than
+    it received; only passing on more is impossible.
+
+    Upstream, a stopped edge is left out of the outgoing side, nobody went
+    looking behind its source. Returns one message per mismatch, empty
+    when the edge list holds up. The seed is skipped: what it paid out is
+    an outflow, not an edge."""
     passed_on: dict[tuple[str, int, str], Fraction] = {}
     received: dict[tuple[str, int, str], Fraction] = {}
     for edge in edges:
-        if edge.stop is None:
+        # Upstream, a stop marks the source itself as unexplored: nobody
+        # looked for what funded it, so it needs no incoming side to match.
+        # Downstream, the stop is about the far end instead, and the
+        # source's own paying out still counts.
+        if edge.stop is None or edge.hop <= 0:
             key = (edge.event_id, edge.hop, edge.src)
             passed_on[key] = passed_on.get(key, Fraction(0)) + edge.amount
         dst_key = (edge.event_id, edge.hop - 1, edge.dst)
@@ -84,7 +98,8 @@ def verify_conservation(edges: list[Edge]) -> list[str]:
             continue
         out = passed_on.get(key, Fraction(0))
         into = received.get(key, Fraction(0))
-        if out != into:
+        leaked = out > into if hop < 0 else out != into
+        if leaked:
             messages.append(
                 f"{event_id} hop {hop} {address}: received {into}, passed on {out}"
             )
