@@ -19,7 +19,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 
-from backend.engine.inbound import Edge
+from backend.engine.edges import Edge
 from backend.sankey.nodes import Node, node_id, node_of
 
 

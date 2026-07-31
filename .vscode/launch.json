@@ -2,10 +2,10 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "inbound CLI (real data)",
+      "name": "query CLI (real data)",
       "type": "debugpy",
       "request": "launch",
-      "module": "backend.engine.inbound",
+      "module": "backend.engine.query",
       "args": [
         "0_nonstandard090fd7aaa38ade37b0fd2ddb86d40835439ff46b",
         "--chain", "bitcoin",

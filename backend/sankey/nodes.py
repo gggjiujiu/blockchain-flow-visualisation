@@ -6,7 +6,7 @@ carries the hop as well.
 
 from dataclasses import dataclass
 
-from backend.engine.inbound import MINT
+from backend.engine.edges import MINT
 
 SEED_HOP = 0
 

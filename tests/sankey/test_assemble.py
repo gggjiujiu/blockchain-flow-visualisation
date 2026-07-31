@@ -1,13 +1,13 @@
 from datetime import date
 from fractions import Fraction
 
-from backend.engine.inbound import (
+from backend.engine.edges import (
     MINT,
     STOP_BELOW_THRESHOLD,
     STOP_HOP_LIMIT,
-    STOP_MINT,
     Edge,
 )
+from backend.engine.inbound import STOP_MINT
 from backend.sankey.assemble import (
     Link,
     LinkDetail,
