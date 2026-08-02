@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Inbound flows</title>
+<title>Sankey diagram</title>
 <script src="vendor/d3.v7.min.js"></script>
 <script src="vendor/d3-sankey.min.js"></script>
 <style>
@@ -57,7 +57,6 @@
   .node rect.seed { fill: var(--node-seed); }
   .node text { fill: var(--text-primary); font-size: 11px; }
   .link { fill: none; stroke-opacity: .55; cursor: pointer; transition: stroke-opacity .12s; }
-  .link.stopped { stroke-dasharray: 5 4; }
   .link:hover { stroke-opacity: .85; }
   .link.faded { stroke-opacity: .07; }
 
@@ -66,13 +65,16 @@
     max-width: 340px; padding: 8px 10px; border-radius: 6px;
     background: var(--text-primary); color: var(--surface);
     font-size: 12px; line-height: 1.5;
+    /* An address is one long unbroken string, so let it wrap anywhere
+       rather than run past the edge of the box. */
+    overflow-wrap: anywhere;
   }
   #tip b { font-weight: 600; }
   #tip .dim { opacity: .7; }
 </style>
 </head>
 <body>
-<h1>Inbound flows</h1>
+<h1>Sankey diagram</h1>
 <p class="meta"><select id="file"></select> <span id="meta">loading…</span></p>
 <div id="legend"></div>
 <svg id="chart"></svg>
@@ -81,7 +83,9 @@
 <script>
 const NODE_WIDTH = 14;
 const NODE_PADDING = 16;
-const MARGIN = { top: 10, right: 250, bottom: 10, left: 250 };
+// The top margin also leaves room for the seed's label, which sits above
+// its node rather than beside it.
+const MARGIN = { top: 24, right: 250, bottom: 10, left: 250 };
 const MAX_COLOURED_ORIGINS = 6;
 
 const style = getComputedStyle(document.documentElement);
@@ -194,10 +198,11 @@ function draw(graph) {
   const width = Math.min(window.innerWidth - 48, 1400);
   const svg = d3.select("#chart").attr("width", width).attr("height", height);
 
-  // Hop decides the column: the seed (hop 0) on the right, each hop
-  // further upstream one column to its left. Letting the layout work it
-  // out instead would put a payer we simply stopped following in the
-  // leftmost column, as if it were a source.
+  // Hop decides the column: the seed (hop 0) in the middle, each hop
+  // upstream one column to its left and each hop downstream one to its
+  // right. Letting the layout work it out instead would put a payer we
+  // simply stopped following in the leftmost column, as if it were a
+  // source.
   const layout = d3.sankey()
     .nodeId(d => d.id)
     .nodeAlign(d => maxHop - d.hop)
@@ -215,7 +220,7 @@ function draw(graph) {
     .selectAll("path")
     .data(links)
     .join("path")
-      .attr("class", d => d.stop ? "link stopped" : "link")
+      .attr("class", "link")
       .attr("d", d3.sankeyLinkHorizontal())
       .attr("stroke", d => blend(d, colours, kindOf))
       .attr("stroke-width", d => Math.max(1, d.width))
@@ -253,13 +258,14 @@ function draw(graph) {
         `<b>${d.address}</b><div class="dim">hop ${d.hop} · ${btc(d.value)}</div>`))
       .on("mouseleave", () => tip.style("opacity", 0));
 
-  // Labels sit outside the diagram: upstream columns to the left of their
-  // node, the seed to its right, so nothing overlaps the bands.
+  // Labels point away from the picture so nothing overlaps the bands:
+  // upstream columns to the left of their node, downstream columns to the
+  // right. The seed has bands on both sides, so its label goes above it.
   node.append("text")
-      .attr("x", d => d.hop === 0 ? d.x1 + 6 : d.x0 - 6)
-      .attr("y", d => (d.y0 + d.y1) / 2)
-      .attr("dy", "0.35em")
-      .attr("text-anchor", d => d.hop === 0 ? "start" : "end")
+      .attr("x", d => d.hop > 0 ? d.x0 - 6 : d.hop < 0 ? d.x1 + 6 : (d.x0 + d.x1) / 2)
+      .attr("y", d => d.hop === 0 ? d.y0 - 6 : (d.y0 + d.y1) / 2)
+      .attr("dy", d => d.hop === 0 ? null : "0.35em")
+      .attr("text-anchor", d => d.hop > 0 ? "end" : d.hop < 0 ? "start" : "middle")
       .text(d => shortAddress(d.address));
 }
 

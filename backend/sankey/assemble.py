@@ -121,11 +121,11 @@ def origin_share(
 ) -> dict[str, Fraction]:
     """Break one edge's money down by where it came from.
 
-    A stopped edge, or a payer with nothing coming in, is where money
-    starts as far as this graph knows, so the payer is its own origin.
-    Otherwise the payer's blend is scaled to this edge's amount. Either
-    way the parts add up to the edge itself."""
-    if edge.stop is not None or not upstream:
+    A payer with nothing coming in is its own origin, and so is the payer
+    of an edge stopped upstream, where the stop means nobody looked behind
+    that payer. Otherwise the payer's blend is scaled to this edge's
+    amount; either way the shares add up to edge.amount."""
+    if not upstream or (edge.stop is not None and edge.hop > 0):
         return {source: edge.amount}
     total = sum(upstream.values())
     return {

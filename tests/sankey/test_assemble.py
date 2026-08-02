@@ -193,6 +193,26 @@ def test_origin_share_of_a_stopped_edge_is_its_own_payer():
     assert origin_share(stopped, {"2:X": Fraction(8)}, "1:B") == {"1:B": Fraction(8)}
 
 
+def test_origin_share_of_a_stopped_downstream_edge_keeps_the_blend():
+    # downstream the stop is about the recipient, not the payer, so the
+    # money keeps the colour it arrived in
+    stopped = edge(src="A", dst="R", amount=8, hop=0, stop=STOP_HOP_LIMIT)
+
+    assert origin_share(stopped, {"2:X": Fraction(8)}, "0:A") == {"2:X": Fraction(8)}
+
+
+def test_an_origin_reaches_across_the_seed_into_the_outbound_side():
+    # X funded A, who paid R: the band into R is X's money, not A's
+    edges = [
+        edge(src="X", dst="A", amount=6, hop=1, stop=STOP_HOP_LIMIT),
+        edge(src="A", dst="R", amount=6, hop=0, via_tx="out", stop=STOP_HOP_LIMIT),
+    ]
+    graph = assemble(edges)
+    outbound_link = next(link for link in graph.links if link.target == "-1:R")
+
+    assert outbound_link.origins == [LinkOrigin("1:X", 6.0)]
+
+
 def test_origin_share_with_nothing_upstream_is_its_own_payer():
     assert origin_share(edge(amount=5), {}, "1:B") == {"1:B": Fraction(5)}
 

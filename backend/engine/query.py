@@ -20,8 +20,8 @@ from backend import chains, db
 from backend.chains import ChainInfo
 from backend.engine.balance import find_replay_start, running_balance
 from backend.engine.datasource import PassbookEntry, fetch_passbook
+from backend.engine import inbound, outbound
 from backend.engine.edges import Edge, Limits, verify_conservation
-from backend.engine.inbound import expand, seed_deposits
 from backend.engine.queue_replay import WindowAttribution, attribute_window, verify_window
 from backend.timeutil import utc_time, window_bounds
 
@@ -41,7 +41,28 @@ def replay_seed_window(
     return entries, attribute_window(entries, replay_start, window_start_ts)
 
 
-def build_inbound(
+def trace(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    seed_address: str,
+    window: WindowAttribution,
+    window_start_ts: int,
+    before_ts: int | None = None,
+    token_sid: str | None = None,
+    limits: Limits = Limits(),
+) -> list[Edge]:
+    """Follow one replayed window both ways, upstream to where the money
+    came from and downstream to where it went, and return the edges of
+    both sides as one list."""
+    deposits = inbound.seed_deposits(window, seed_address, window_start_ts)
+    spends = outbound.seed_spends(window, seed_address)
+    return (
+        inbound.expand(conn, chain, deposits, limits, token_sid)
+        + outbound.expand(conn, chain, spends, limits, before_ts, token_sid)
+    )
+
+
+def build_edges(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,
     seed_address: str,
@@ -50,18 +71,21 @@ def build_inbound(
     token_sid: str | None = None,
     limits: Limits = Limits(),
 ) -> list[Edge]:
-    """The whole inbound side of one query: replay the seed's window, then
-    follow every explained event upstream. before_ts is the window end
-    (exclusive), None meaning the end of the data."""
+    """One whole query: replay the seed's window, then trace both ways.
+    before_ts is the window end (exclusive), None meaning the end of the
+    data. Asking for neither side is answered without reading anything."""
+    if limits.max_in_hops <= 0 and limits.max_out_hops <= 0:
+        return []
     _, window = replay_seed_window(
         conn, seed_address, window_start_ts, before_ts, token_sid
     )
-    roots = seed_deposits(window, seed_address, window_start_ts)
-    return expand(conn, chain, roots, limits, token_sid)
+    return trace(conn, chain, seed_address, window, window_start_ts,
+                 before_ts, token_sid, limits)
 
 
 def print_edges(edges: list[Edge]) -> None:
-    """Group the edge list by explained event, in hop order within each."""
+    """Group the edge list by explained event, each read from its furthest
+    source through the seed to where the money went."""
     print(f"Edges: {len(edges)}")
     seen_events: list[str] = []
     for edge in edges:
@@ -71,7 +95,7 @@ def print_edges(edges: list[Edge]) -> None:
     for event_id in seen_events:
         own = [edge for edge in edges if edge.event_id == event_id]
         print(f"\nevent {event_id} ({len(own)} edges)")
-        for edge in sorted(own, key=lambda e: e.hop):
+        for edge in sorted(own, key=lambda e: -e.hop):
             stop = f"  [{edge.stop}]" if edge.stop else ""
             print(f"  hop {edge.hop}  {edge.src} -> {edge.dst}  "
                   f"{edge.amount} ({float(edge.amount):.4f})  "
@@ -114,11 +138,13 @@ def main() -> None:
     chain = chains.get(args.chain)
 
     with db.connect(read_only=True) as conn:
+        # The replay is done here rather than through build_edges: the
+        # reconciliation below needs the passbook it read.
         entries, window = replay_seed_window(
             conn, args.address, window_start_ts, before_ts, args.token
         )
-        roots = seed_deposits(window, args.address, window_start_ts)
-        edges = expand(conn, chain, roots, limits, args.token)
+        edges = trace(conn, chain, args.address, window, window_start_ts,
+                      before_ts, args.token, limits)
 
     print_edges(edges)
 
