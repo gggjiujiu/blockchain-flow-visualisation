@@ -61,6 +61,7 @@ def ingest(chain_id: str, start_date: date, end_date: date) -> None:
         loaded = get_loaded_partitions(conn, chain.ledger_sid, start_date, end_date)
         token = get_token()
 
+        skipped = 0
         current_date = start_date
         while current_date <= end_date:
             pending = get_pending_tables(current_date, loaded)
@@ -72,6 +73,7 @@ def ingest(chain_id: str, start_date: date, end_date: date) -> None:
                 pending = [t for t in pending if t not in registered]
 
             if not pending:
+                skipped += 1
                 logger.debug("Skipping %s, all tables already loaded", current_date)
                 current_date += timedelta(days=1)
                 continue
@@ -107,7 +109,7 @@ def ingest(chain_id: str, start_date: date, end_date: date) -> None:
 
             current_date += timedelta(days=1)
 
-        print_summary(conn, chain.ledger_sid, start_date, end_date)
+        print_summary(conn, chain.ledger_sid, start_date, end_date, skipped)
 
 
 def print_summary(
@@ -115,6 +117,7 @@ def print_summary(
     ledger_sid: str,
     start_date: date,
     end_date: date,
+    skipped: int = 0,
 ) -> None:
     rows = conn.execute("""
         SELECT partition_date, table_name
@@ -141,9 +144,10 @@ def print_summary(
             failed.append((current_date, missing))
         current_date += timedelta(days=1)
 
-    logger.info("=== %s %s ~ %s: %d day(s), %d ok, %d failed ===",
+    logger.info("=== %s %s ~ %s: %d day(s), %d loaded now, "
+                "%d already loaded, %d failed ===",
                 ledger_sid, start_date, end_date,
-                total, total - len(failed), len(failed))
+                total, total - len(failed) - skipped, skipped, len(failed))
     for failed_date, missing in failed:
         logger.error("FAILED %s: missing %s", failed_date, missing)
     if failed:
