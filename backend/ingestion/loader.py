@@ -1,3 +1,4 @@
+import logging
 import lzma
 import time
 from datetime import date, datetime, timezone
@@ -12,6 +13,8 @@ from backend.ingestion.downloader import parse_filename
 from backend.ingestion.upstream_schemas import SCHEMA_BY_TABLE
 from backend.partitions import parquet_path, record_partition
 
+logger = logging.getLogger(__name__)
+
 _CSV_BLOCK_SIZE_BYTES = 4 << 20  # 4 MB per streamed batch
 
 
@@ -21,7 +24,7 @@ def convert_to_parquet(
     """Stream-decompress a .csv.xz and write the daily parquet, atomically via .tmp + rename."""
     dest = parquet_path(chain, target_date, table_name)
     if dest.exists():
-        print(f"Parquet already exists, skipping: {dest}")
+        logger.debug("Parquet already exists, skipping: %s", dest)
         return dest, pq.read_metadata(dest).num_rows
 
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -78,7 +81,7 @@ def register_existing_parquets(
         loaded_at = datetime.fromtimestamp(dest.stat().st_mtime, tz=timezone.utc).replace(tzinfo=None)
         record_partition(conn, chain.ledger_sid, target_date, table_name, row_count,
                          loaded_at, parquet_bytes=dest.stat().st_size)
-        print(f"Registered existing parquet: {dest} ({row_count} rows)")
+        logger.info("Registered existing parquet: %s (%d rows)", dest, row_count)
         registered.append(table_name)
 
     return registered
@@ -97,11 +100,11 @@ def convert_day(
     for path, download_seconds in downloads:
         parsed = parse_filename(path.name)
         if parsed is None or parsed.table not in SCHEMA_BY_TABLE:
-            print(f"Unrecognised file name: {path.name}, skipping")
+            logger.warning("Unrecognised file name: %s, skipping", path.name)
             continue
         table_name = parsed.table
 
-        print(f"Converting {path.name} to {table_name} parquet...")
+        logger.debug("Converting %s to %s parquet...", path.name, table_name)
         try:
             source_bytes = path.stat().st_size
             started = time.monotonic()
@@ -114,9 +117,9 @@ def convert_day(
                 source_bytes=source_bytes,
                 parquet_bytes=dest.stat().st_size,
             )
-            print(f"Wrote {row_count} rows to {dest}")
+            logger.debug("Wrote %d rows to %s", row_count, dest)
             converted.append(table_name)
         except Exception as e:
-            print(f"Failed to convert {path.name}: {e}")
+            logger.error("Failed to convert %s: %s", path.name, e)
 
     return converted

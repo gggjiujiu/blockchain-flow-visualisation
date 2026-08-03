@@ -1,0 +1,56 @@
+"""Where a run's log messages go: a new file each run, plus the console.
+
+Only entry points call setup_logging. The modules below them just do
+logging.getLogger(__name__) and leave the destination to whoever started
+the run.
+"""
+
+import logging
+from datetime import datetime
+from pathlib import Path
+
+from backend.config import LOG_DIR
+
+# Our loggers. "__main__" is here because a module run with -m is named that
+# rather than by its real name, and its messages would otherwise reach no
+# handler. Not the root logger, so the libraries' chatter stays out.
+_OUR_LOGGERS = ("backend", "__main__")
+
+_FORMAT = "%(asctime)s %(levelname)-7s %(message)s"
+_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+def setup_logging(name: str, verbose: bool = False) -> Path:
+    """Start this run's log file, and write to the console too.
+
+    The file keeps everything including DEBUG; the console shows INFO and up,
+    or everything when verbose. name prefixes the file and the start time
+    makes it unique, so runs never overwrite each other. The path is printed.
+    """
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    path = LOG_DIR / f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+
+    formatter = logging.Formatter(_FORMAT, datefmt=_TIME_FORMAT)
+
+    to_file = logging.FileHandler(path, encoding="utf-8")
+    to_file.setLevel(logging.DEBUG)
+    to_file.setFormatter(formatter)
+
+    to_console = logging.StreamHandler()
+    to_console.setLevel(logging.DEBUG if verbose else logging.INFO)
+    to_console.setFormatter(formatter)
+
+    # Both get the same two handlers, so a message finds an exit whichever
+    # name it was logged under. No message passes both, so nothing doubles.
+    for target in _OUR_LOGGERS:
+        logger = logging.getLogger(target)
+        logger.setLevel(logging.DEBUG)
+        # Without this a second call would double every message.
+        for old in list(logger.handlers):
+            logger.removeHandler(old)
+            old.close()
+        logger.addHandler(to_file)
+        logger.addHandler(to_console)
+
+    print(f"Logging to {path}")
+    return path

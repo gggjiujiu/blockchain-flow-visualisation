@@ -1,4 +1,5 @@
 import argparse
+import logging
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -7,8 +8,10 @@ import duckdb
 from backend import chains, db
 from backend.ingestion.downloader import download_day, get_token, parse_filename
 from backend.ingestion.loader import convert_day, register_existing_parquets
+from backend.logsetup import setup_logging
 from backend.partitions import RAW_TABLES
 
+logger = logging.getLogger(__name__)
 
 EXPECTED_TABLES = list(RAW_TABLES)
 
@@ -47,11 +50,12 @@ def delete_files(paths: list[Path]) -> None:
     for path in paths:
         if path.exists():
             path.unlink()
-            print(f"Deleted: {path}")
+            logger.debug("Deleted: %s", path)
 
 
 def ingest(chain_id: str, start_date: date, end_date: date) -> None:
     chain = chains.get(chain_id)
+    logger.info("=== ingest %s %s ~ %s ===", chain_id, start_date, end_date)
 
     with db.connect() as conn:
         loaded = get_loaded_partitions(conn, chain.ledger_sid, start_date, end_date)
@@ -68,12 +72,12 @@ def ingest(chain_id: str, start_date: date, end_date: date) -> None:
                 pending = [t for t in pending if t not in registered]
 
             if not pending:
-                print(f"Skipping {current_date}, all tables already loaded")
+                logger.debug("Skipping %s, all tables already loaded", current_date)
                 current_date += timedelta(days=1)
                 continue
 
-            print(f"\nProcessing {chain.ledger_sid} / {current_date}")
-            print(f"Pending tables: {pending}")
+            logger.debug("Processing %s / %s, pending tables: %s",
+                         chain.ledger_sid, current_date, pending)
 
             downloads: list[tuple[Path, float]] = []
             converted: list[str] = []
@@ -82,7 +86,15 @@ def ingest(chain_id: str, start_date: date, end_date: date) -> None:
                 if downloads:
                     converted = convert_day(conn, downloads, chain, current_date)
             except Exception as e:
-                print(f"Failed to process {current_date}: {e}")
+                logger.error("Failed to process %s: %s", current_date, e)
+
+            # One line a day on the console, the detail of each file having
+            # gone to the log file at DEBUG.
+            if len(converted) == len(pending):
+                logger.info("%s: %d table(s) done", current_date, len(converted))
+            else:
+                logger.warning("%s: %d of %d table(s) done",
+                               current_date, len(converted), len(pending))
 
             # Only delete archives whose conversion succeeded; failed ones stay
             # in tmp so a rerun skips the download and goes straight to convert.
@@ -117,23 +129,25 @@ def print_summary(
             loaded_after[partition_date] = set()
         loaded_after[partition_date].add(table_name)
 
-    print(f"\n=== Summary for {ledger_sid} ({start_date} to {end_date}) ===")
+    # Only the failures are listed.
+    failed: list[tuple[date, list[str]]] = []
+    total = 0
     current_date = start_date
-    all_success = True
     while current_date <= end_date:
+        total += 1
         loaded_tables = loaded_after.get(current_date, set())
         missing = [t for t in EXPECTED_TABLES if t not in loaded_tables]
         if missing:
-            print(f"FAILED {current_date}: missing {missing}")
-            all_success = False
-        else:
-            print(f"OK     {current_date}")
+            failed.append((current_date, missing))
         current_date += timedelta(days=1)
 
-    if all_success:
-        print("\nAll tables loaded successfully!")
-    else:
-        print("\nSome tables failed. Re-run ingest to retry.")
+    logger.info("=== %s %s ~ %s: %d day(s), %d ok, %d failed ===",
+                ledger_sid, start_date, end_date,
+                total, total - len(failed), len(failed))
+    for failed_date, missing in failed:
+        logger.error("FAILED %s: missing %s", failed_date, missing)
+    if failed:
+        logger.info("Re-run ingest to retry the failed days.")
 
 
 def main() -> None:
@@ -144,11 +158,15 @@ def main() -> None:
     parser.add_argument("chain", help="chain id, e.g. bitcoin")
     parser.add_argument("start", type=date.fromisoformat, help="start date, e.g. 2009-01-03")
     parser.add_argument("end", type=date.fromisoformat, help="end date (inclusive)")
+    parser.add_argument("-v", "--verbose", action="store_true",
+                        help="show every file's progress on the console; "
+                             "the log file keeps it either way")
     args = parser.parse_args()
 
     if args.end < args.start:
         parser.error(f"end {args.end} is before start {args.start}")
 
+    setup_logging("ingest", args.verbose)
     ingest(args.chain, args.start, args.end)
 
 

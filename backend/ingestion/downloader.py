@@ -2,6 +2,7 @@
 login, directory listing, file download, and upstream file-name parsing.
 """
 
+import logging
 import re
 import time
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ from pathlib import Path
 import requests
 
 from backend.config import TMP_DIR
+
+logger = logging.getLogger(__name__)
 
 
 BASE_URL = "https://files.deepmining.ch"
@@ -91,7 +94,7 @@ def download_file(token: str, chain: str, target_date: date, filename: str) -> P
     # The final name only ever exists complete (.part + rename below), so an
     # existing file can be reused — e.g. a rerun after a failed conversion.
     if dest.exists():
-        print(f"Already downloaded, skipping: {dest}")
+        logger.debug("Already downloaded, skipping: %s", dest)
         return dest
 
     url = (
@@ -105,7 +108,8 @@ def download_file(token: str, chain: str, target_date: date, filename: str) -> P
     for attempt in range(_RETRY_ATTEMPTS):
         if attempt > 0:
             backoff = _RETRY_BACKOFF_BASE_S * 2 ** (attempt - 1)
-            print(f"Retrying in {backoff:.0f}s (attempt {attempt + 1}/{_RETRY_ATTEMPTS})...")
+            logger.warning("Retrying in %.0fs (attempt %d/%d)...",
+                           backoff, attempt + 1, _RETRY_ATTEMPTS)
             time.sleep(backoff)
         try:
             response = requests.get(url, headers=HEADERS, stream=True, timeout=_TIMEOUT_S)
@@ -114,11 +118,11 @@ def download_file(token: str, chain: str, target_date: date, filename: str) -> P
                 for chunk in response.iter_content(chunk_size=8192):
                     f.write(chunk)
             part.replace(dest)
-            print(f"Downloaded: {dest}")
+            logger.debug("Downloaded: %s", dest)
             return dest
         except _RETRYABLE_ERRORS as e:
             last_error = e
-            print(f"Download failed ({type(e).__name__}): {filename}")
+            logger.warning("Download failed (%s): %s", type(e).__name__, filename)
 
     raise RuntimeError(
         f"download failed after {_RETRY_ATTEMPTS} attempts: {filename}"
@@ -134,12 +138,12 @@ def download_day(
     matched = filter_files(items, tables)
 
     if not matched:
-        print(f"No files found for {chain} / {target_date}")
+        logger.warning("No files found for %s / %s", chain, target_date)
         return []
 
     downloaded = []
     for item in matched:
-        print(f"Downloading: {item['name']}")
+        logger.debug("Downloading: %s", item["name"])
         started = time.monotonic()
         path = download_file(token, chain, target_date, item["name"])
         downloaded.append((path, time.monotonic() - started))

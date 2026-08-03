@@ -8,15 +8,19 @@
 """
 
 import argparse
+import logging
 import time
-from datetime import date
+from datetime import date, timedelta
 
 import duckdb
 import pyarrow as pa
 
 from backend import chains, db
 from backend.chains import ChainInfo
+from backend.logsetup import setup_logging
 from backend.partitions import RAW_TABLES, parquet_path, record_partition
+
+logger = logging.getLogger(__name__)
 
 _BATCH_ROWS = 1 << 20
 
@@ -31,37 +35,69 @@ _DAY_ROWS_SCHEMA = pa.schema([
 ])
 
 
-def already_loaded(
-    conn: duckdb.DuckDBPyConnection, chain: ChainInfo, target_date: date
-) -> int | None:
-    """Row count of the day's existing ledger record, or None if not loaded."""
-    row = conn.execute("""
-        SELECT row_count FROM loaded_partitions
-        WHERE ledger_sid = ? AND partition_date = ? AND table_name = 'ledger'
-    """, [chain.ledger_sid, target_date]).fetchone()
-    return None if row is None else row[0]
-
-
-def pending_dates(
+def recorded_tables(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,
     start: date | None = None,
     end: date | None = None,
-) -> list[date]:
-    """Days whose three raw tables are all recorded but that have no
-    'ledger' record yet, optionally limited to [start, end]."""
+) -> dict[date, dict[str, int]]:
+    """What each day already has on record, table name to row count,
+    'ledger' included."""
     rows = conn.execute("""
-        SELECT partition_date
+        SELECT partition_date, list(table_name), list(row_count)
         FROM loaded_partitions
         WHERE ledger_sid = ?
           AND partition_date BETWEEN COALESCE(?, DATE '0001-01-01')
                                  AND COALESCE(?, DATE '9999-12-31')
         GROUP BY partition_date
-        HAVING list_has_all(list(table_name), ?)
-           AND NOT list_contains(list(table_name), 'ledger')
-        ORDER BY partition_date
-    """, [chain.ledger_sid, start, end, list(RAW_TABLES)]).fetchall()
-    return [row[0] for row in rows]
+    """, [chain.ledger_sid, start, end]).fetchall()
+    return {
+        partition_date: dict(zip(tables, counts))
+        for partition_date, tables, counts in rows
+    }
+
+
+def missing_raw_tables(recorded_day: dict[str, int]) -> list[str]:
+    """Which of the three raw tables that day has no record of."""
+    return [table for table in RAW_TABLES if table not in recorded_day]
+
+
+def pending_dates(recorded: dict[date, dict[str, int]]) -> list[date]:
+    """Days whose three raw tables are all recorded but that have no
+    'ledger' record yet, in date order."""
+    return sorted(
+        day for day, tables in recorded.items()
+        if not missing_raw_tables(tables) and "ledger" not in tables
+    )
+
+
+def incomplete_dates(
+    recorded: dict[date, dict[str, int]],
+    start: date | None = None,
+    end: date | None = None,
+) -> dict[date, list[str]]:
+    """Days whose three raw tables are not all recorded, and which ones are
+    missing, in date order.
+
+    With start and end given, every day in that range is checked, so a day
+    with no record at all is reported too. Without them, only the days that
+    already have some record can be checked.
+    """
+    if start is not None and end is not None:
+        days = []
+        day = start
+        while day <= end:
+            days.append(day)
+            day += timedelta(days=1)
+    else:
+        days = sorted(recorded)
+
+    incomplete = {}
+    for day in days:
+        missing = missing_raw_tables(recorded.get(day, {}))
+        if missing:
+            incomplete[day] = missing
+    return incomplete
 
 
 def load_pending(
@@ -70,23 +106,41 @@ def load_pending(
     start: date | None = None,
     end: date | None = None,
 ) -> None:
-    """Load every pending day (optionally within [start, end]) in date order.
-    Days with no upstream data or already loaded are simply not pending."""
-    if start is None and end is None:
-        print(f"Requested: all dates ({chain.ledger_sid})")
+    """Build the ledger for every day that is ready for it, in date order.
+
+    Each day in the range falls into one of three kinds: short of raw tables,
+    which is warned about; already built, which is skipped; or ready, which is
+    loaded. start and end may be left out to cover every day on record.
+    """
+    logger.info("=== ledger build %s %s ~ %s ===",
+                chain.ledger_sid, start or "beginning", end or "latest")
+
+    recorded = recorded_tables(conn, chain, start, end)
+
+    incomplete = incomplete_dates(recorded, start, end)
+    for day, missing in incomplete.items():
+        logger.warning("%s: raw tables incomplete, missing %s", day, missing)
+
+    done = {
+        day: tables["ledger"] for day, tables in sorted(recorded.items())
+        if "ledger" in tables and day not in incomplete
+    }
+    for day, row_count in done.items():
+        logger.debug("Already loaded (%d rows), skipping: %s / %s",
+                     row_count, chain.ledger_sid, day)
+
+    dates = pending_dates(recorded)
+    if dates:
+        logger.info("Pending %d day(s): %s ~ %s", len(dates), dates[0], dates[-1])
     else:
-        print(f"Requested: {start or 'beginning'} ~ {end or 'latest'} ({chain.ledger_sid})")
+        logger.info("Nothing to do: no pending days")
 
-    dates = pending_dates(conn, chain, start, end)
-    if not dates:
-        print("Nothing to do: no pending days")
-        return
-
-    print(f"Pending {len(dates)} day(s): {', '.join(str(d) for d in dates)}")
     total = 0
     for target_date in dates:
         total += load_day(conn, chain, target_date)
-    print(f"Done: {total} rows across {len(dates)} day(s)")
+
+    logger.info("Done: %d rows across %d day(s), %d incomplete, %d already loaded",
+                total, len(dates), len(incomplete), len(done))
 
 
 def net_day_rows(
@@ -168,14 +222,12 @@ def net_day_rows(
 def load_day(
     conn: duckdb.DuckDBPyConnection, chain: ChainInfo, target_date: date
 ) -> int:
-    """Load one day of one chain into the ledger table; returns rows
-    inserted. Skips (with a message) if the day is already recorded."""
-    existing = already_loaded(conn, chain, target_date)
-    if existing is not None:
-        print(f"Already loaded ({existing} rows), skipping: "
-              f"{chain.ledger_sid} / {target_date}")
-        return existing
+    """Load one day of one chain into the ledger table; returns rows inserted.
 
+    The caller decides whether the day should be loaded; Nothing here checks 
+    whether the day was already loaded, so calling this twice for the same day 
+    inserts it twice."""
+    
     started = time.monotonic()
     day_rows = net_day_rows(conn, chain, target_date)
 
@@ -197,23 +249,28 @@ def load_day(
     finally:
         conn.unregister("ledger_day_rows")
 
-    print(f"Loaded {day_rows.num_rows} ledger rows: {chain.ledger_sid} / {target_date}")
+    logger.info("Loaded %d ledger rows: %s / %s",
+                day_rows.num_rows, chain.ledger_sid, target_date)
     return day_rows.num_rows
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Load one chain's raw days into the ledger table. "
-                    "No date: every pending day. One date: that day only "
-                    "(strict). Two dates: pending days within the range, inclusive."
+                    "No date: every pending day. One date: that day only. "
+                    "Two dates: pending days within the range, inclusive."
     )
     parser.add_argument("chain", help="chain id, e.g. bitcoin")
     parser.add_argument("start", nargs="?", type=date.fromisoformat,
                         help="single day, or start of a range, e.g. 2009-01-03")
     parser.add_argument("end", nargs="?", type=date.fromisoformat,
                         help="end of the range (inclusive)")
+    parser.add_argument("-v", "--verbose", action="store_true",
+                        help="show every day's progress on the console; "
+                             "the log file keeps it either way")
     args = parser.parse_args()
 
+    setup_logging("ledger_build", args.verbose)
     chain = chains.get(args.chain)
     if chain.id != "bitcoin":
         # ETH netting must additionally deduct tx_fees from tx_signer rows,
@@ -223,11 +280,10 @@ def main() -> None:
     if args.start is not None and args.end is not None and args.end < args.start:
         parser.error(f"end {args.end} is before start {args.start}")
 
+    end = args.end if args.end is not None else args.start
+
     with db.connect() as conn:
-        if args.start is not None and args.end is None:
-            load_day(conn, chain, args.start)
-        else:
-            load_pending(conn, chain, args.start, args.end)
+        load_pending(conn, chain, args.start, end)
 
 
 if __name__ == "__main__":
