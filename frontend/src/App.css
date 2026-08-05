@@ -57,11 +57,108 @@ button[type='submit'] {
   color: #b3261e;
 }
 
-pre {
-  max-height: 28rem;
-  overflow: auto;
+/* --- the picture --- */
+
+:root {
+  --text-secondary: #52514e;
+  --node: #6b6a66;
+  --node-seed: #2f2e2b;
+  --tip-bg: #0b0b0b;
+  --tip-text: #fcfcfb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text-secondary: #c3c2b7;
+    --node: #8f8e88;
+    --node-seed: #d8d7cf;
+    --tip-bg: #ffffff;
+    --tip-text: #1a1a19;
+  }
+}
+
+.chart {
+  overflow-x: auto;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.1rem;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.node rect {
+  fill: var(--node);
+}
+
+.node rect.seed {
+  fill: var(--node-seed);
+}
+
+.node text {
+  fill: currentColor;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.link {
+  fill: none;
+  stroke-opacity: 0.55;
+  cursor: pointer;
+  transition: stroke-opacity 0.12s;
+}
+
+.link:hover {
+  stroke-opacity: 0.85;
+}
+
+.link.faded {
+  stroke-opacity: 0.07;
+}
+
+.tip {
+  position: fixed;
+  pointer-events: none;
+  opacity: 0;
+  max-width: 340px;
+  padding: 0.5rem 0.65rem;
+  border-radius: 6px;
+  background: var(--tip-bg);
+  color: var(--tip-text);
   font-size: 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid rgb(128 128 128 / 0.3);
-  text-align: left;
+  line-height: 1.5;
+  /* An address is one long unbroken string, so let it wrap anywhere
+     rather than run past the edge of the box. */
+  overflow-wrap: anywhere;
+}
+
+.tip.visible {
+  opacity: 1;
+}
+
+.tip .dim {
+  opacity: 0.7;
+}
+
+.tip-heading {
+  margin-top: 0.4rem;
+  font-weight: 600;
 }

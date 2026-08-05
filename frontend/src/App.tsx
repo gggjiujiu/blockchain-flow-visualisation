@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import './App.css'
+import Sankey from './Sankey'
 import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
 
 // Ethereum is in the chain registry but its ledger is not built yet, so
@@ -159,8 +160,7 @@ export default function App() {
             </div>
           )}
 
-          {/* Raw for now. Drawing the Sankey is the next step. */}
-          <pre>{JSON.stringify(result, null, 2)}</pre>
+          <Sankey nodes={result.nodes} links={result.links} />
         </section>
       )}
     </main>
