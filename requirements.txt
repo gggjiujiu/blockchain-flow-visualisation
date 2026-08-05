@@ -2,5 +2,7 @@ duckdb
 requests
 python-dotenv
 pyarrow
+fastapi
+uvicorn
 pytest
 pytest-cov

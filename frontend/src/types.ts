@@ -1,0 +1,64 @@
+// What /api/query returns, mirroring the dataclasses in backend/sankey.
+// Amounts are plain satoshi numbers; showing them as BTC is our job.
+
+export interface Node {
+  id: string
+  address: string
+  hop: number
+  /** "seed", "mint", or "address" */
+  kind: string
+}
+
+/** One deposit inside a band, listed in its tooltip. */
+export interface LinkDetail {
+  via_tx: string
+  amount: number
+  block_timestamp: number
+}
+
+/** How much of a band started at one origin node. */
+export interface LinkOrigin {
+  origin: string
+  amount: number
+}
+
+export interface Link {
+  source: string
+  target: string
+  value: number
+  event_id: string
+  hop: number
+  /** Why the outer end was not followed, null when it was. */
+  stop: string | null
+  details: LinkDetail[]
+  origins: LinkOrigin[]
+}
+
+export interface QueryResult {
+  nodes: Node[]
+  links: Link[]
+  elapsed_ms: number
+  /** Empty when the picture holds up; a message per failed check otherwise. */
+  warnings: string[]
+}
+
+/** The form's fields, which are also the query parameters and the URL. */
+export interface QueryParams {
+  chain: string
+  address: string
+  window_start: string
+  window_end: string
+  max_in_hops: string
+  max_out_hops: string
+  min_amount: string
+}
+
+export const EMPTY_PARAMS: QueryParams = {
+  chain: 'bitcoin',
+  address: '',
+  window_start: '',
+  window_end: '',
+  max_in_hops: '1',
+  max_out_hops: '1',
+  min_amount: '0',
+}
