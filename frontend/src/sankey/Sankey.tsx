@@ -5,7 +5,7 @@ import {
   type SankeyLink,
   type SankeyNode,
 } from 'd3-sankey'
-import { aggregate, isOthers, type OthersLink } from './aggregate'
+import { aggregate, isOthers } from './aggregate'
 import { addressLookup, blend, buildPalette, kindLookup, originKey } from './colour'
 import { btc, shortAddress, shortId, utc } from '../format'
 import type { Link, Node } from '../types'
@@ -206,7 +206,7 @@ export default function Sankey({ nodes, links }: Props) {
       <div ref={tipRef} className={`tip${hovered === null ? '' : ' visible'}`}>
         {hovered !== null &&
           ('event_id' in hovered ? (
-            <LinkTip link={hovered} palette={palette} kindOf={kindOf} addressOf={addressOf} />
+            <LinkTip link={hovered} kindOf={kindOf} addressOf={addressOf} />
           ) : (
             <NodeTip node={hovered} />
           ))}
@@ -228,12 +228,10 @@ function NodeTip({ node }: { node: LayoutNode }) {
 
 function LinkTip({
   link,
-  palette,
   kindOf,
   addressOf,
 }: {
   link: LayoutLink
-  palette: ReturnType<typeof buildPalette>
   kindOf: (id: string) => string
   addressOf: (id: string) => string
 }) {

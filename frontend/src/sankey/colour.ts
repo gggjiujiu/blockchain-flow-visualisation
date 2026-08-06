@@ -2,7 +2,7 @@
 // origins, so one story keeps one colour all the way across the picture.
 
 import { lab } from 'd3-color'
-import type { Link, Node } from './types'
+import type { Link, Node } from '../types'
 
 // The first six are the prototype's, picked to stay apart once blended.
 // The rest extend them, because a picture where most bands fall past the
