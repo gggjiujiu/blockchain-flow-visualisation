@@ -5,9 +5,10 @@ import {
   type SankeyLink,
   type SankeyNode,
 } from 'd3-sankey'
+import { aggregate, isOthers, type OthersLink } from './aggregate'
 import { addressLookup, blend, buildPalette, kindLookup, originKey } from './colour'
-import { btc, shortAddress, shortId, utc } from './format'
-import type { Link, Node } from './types'
+import { btc, shortAddress, shortId, utc } from '../format'
+import type { Link, Node } from '../types'
 
 // d3-sankey only computes: it annotates the data with coordinates and
 // widths and never touches the DOM. Drawing from those numbers is React's
@@ -34,21 +35,30 @@ export default function Sankey({ nodes, links }: Props) {
   // separate bands. Lighting the whole event at once is what puts them
   // back together: hover to follow one, click to keep it lit.
   const [pinned, setPinned] = useState<string | null>(null)
+  // How many bands a node shows on each side before the rest are rolled
+  // up, and which of those bundles the reader has opened.
+  const [limit, setLimit] = useState(10)
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const tipRef = useRef<HTMLDivElement>(null)
 
   const layout = useMemo(() => {
-    const kindOf = kindLookup(nodes)
-    const addressOf = addressLookup(nodes)
-    const palette = buildPalette(links, kindOf)
+    // Rolled up before the layout runs, so the picture is measured and
+    // spaced for what is actually drawn.
+    const shown = aggregate(nodes, links, limit, expanded)
+    const { nodes: keptNodes, links: keptLinks } = shown
 
-    const maxHop = Math.max(...nodes.map((node) => node.hop))
+    const kindOf = kindLookup(keptNodes)
+    const addressOf = addressLookup(keptNodes)
+    const palette = buildPalette(keptLinks, kindOf)
+
+    const maxHop = Math.max(...keptNodes.map((node) => node.hop))
 
     // Nodes are spread across one column per hop, so the picture only has
     // to be as tall as its fullest column. Counting every node instead
     // would stack the columns as if they followed one another, and grow
     // the height several times over once there are a few hops.
     const perHop = new Map<number, number>()
-    for (const node of nodes) {
+    for (const node of keptNodes) {
       perHop.set(node.hop, (perHop.get(node.hop) ?? 0) + 1)
     }
     const fullest = Math.max(...perHop.values())
@@ -73,16 +83,24 @@ export default function Sankey({ nodes, links }: Props) {
 
     // The layout mutates what it is given, so hand it a copy.
     const graph = generator({
-      nodes: nodes.map((node) => ({ ...node })),
-      links: links.map((link) => ({ ...link })),
+      nodes: keptNodes.map((node) => ({ ...node })),
+      links: keptLinks.map((link) => ({ ...link })),
     })
 
     return { ...graph, palette, kindOf, addressOf, width, height }
-  }, [nodes, links])
+  }, [nodes, links, limit, expanded])
 
   const { palette, kindOf, addressOf } = layout
   const path = sankeyLinkHorizontal<Node, Link>()
-  const lit = pinned
+  // Hover to follow a chain, click to keep it lit.
+  const lit =
+    hovered !== null && 'event_id' in hovered ? hovered.event_id : pinned
+
+  const toggleExpanded = (groupKey: string) => {
+    const next = new Set(expanded)
+    if (!next.delete(groupKey)) next.add(groupKey)
+    setExpanded(next)
+  }
 
   // Written straight to the node so following the pointer never re-renders
   // the picture; only which band is hovered is React's business.
@@ -95,6 +113,23 @@ export default function Sankey({ nodes, links }: Props) {
 
   return (
     <div className="chart">
+      <div className="controls">
+        <label>
+          Bands per node
+          <input
+            type="number"
+            min="1"
+            value={limit}
+            onChange={(e) => setLimit(Math.max(1, Number(e.target.value)))}
+          />
+        </label>
+        {expanded.size > 0 && (
+          <button type="button" onClick={() => setExpanded(new Set())}>
+            Collapse all ({expanded.size})
+          </button>
+        )}
+      </div>
+
       <ul className="legend">
         {palette.ranked.map(([key, total]) => (
           <li key={key}>
@@ -112,11 +147,22 @@ export default function Sankey({ nodes, links }: Props) {
               className={`link${lit !== null && link.event_id !== lit ? ' faded' : ''}`}
               d={path(link) ?? undefined}
               stroke={blend(link, palette, kindOf)}
-              strokeWidth={Math.max(1, link.width ?? 1)}
+              // A band's width is its share of the money, which leaves the
+              // small ones a hairline when amounts span orders of
+              // magnitude. Once a chain is lit the question is where it
+              // goes, not how much, so give it enough width to follow.
+              strokeWidth={
+                lit === link.event_id
+                  ? Math.max(3, link.width ?? 1)
+                  : Math.max(1, link.width ?? 1)
+              }
               onMouseEnter={() => setHovered(link)}
               onMouseLeave={() => setHovered(null)}
+              // A bundle opens on click; an ordinary band pins its chain.
               onClick={() =>
-                setPinned(pinned === link.event_id ? null : link.event_id)
+                isOthers(link)
+                  ? toggleExpanded(link.groupKey)
+                  : setPinned(pinned === link.event_id ? null : link.event_id)
               }
             />
           ))}

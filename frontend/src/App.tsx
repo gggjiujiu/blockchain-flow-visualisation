@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import './App.css'
-import Sankey from './Sankey'
+import Sankey from './sankey/Sankey'
 import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
 
 // Ethereum is in the chain registry but its ledger is not built yet, so

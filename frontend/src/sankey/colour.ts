@@ -4,11 +4,9 @@
 import { lab } from 'd3-color'
 import type { Link, Node } from './types'
 
-const MAX_COLOURED_ORIGINS = 6
-
-// Carried over from the prototype, where they were picked to stay apart
-// once blended. Fixed here rather than read from CSS so this file stays a
-// plain function of its input.
+// The first six are the prototype's, picked to stay apart once blended.
+// The rest extend them, because a picture where most bands fall past the
+// end of the palette is a wall of grey with no story in it.
 const SERIES = [
   '#2a78d6', // blue
   '#eb6834', // orange
@@ -16,7 +14,14 @@ const SERIES = [
   '#eda100', // yellow
   '#e87ba4', // magenta
   '#008300', // green
+  '#7b4fd6', // violet
+  '#c2403d', // red
+  '#0e8c9e', // teal
+  '#8a6d1f', // olive
+  '#d16fd6', // orchid
+  '#4a7a3f', // moss
 ]
+const MAX_COLOURED_ORIGINS = SERIES.length
 const OTHER = '#8a8a85'
 
 export interface Palette {

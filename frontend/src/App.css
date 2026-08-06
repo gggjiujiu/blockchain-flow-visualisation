@@ -81,6 +81,21 @@ button[type='submit'] {
   overflow-x: auto;
 }
 
+.controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.controls input {
+  width: 5rem;
+}
+
+.node rect.others {
+  fill: var(--text-secondary);
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
