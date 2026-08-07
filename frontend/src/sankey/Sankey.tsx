@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   sankey,
   sankeyLinkHorizontal,
@@ -42,6 +42,8 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
   // back together: hover to follow one, click to keep it lit.
   const [pinned, setPinned] = useState<string | null>(null)
   const tipRef = useRef<HTMLDivElement>(null)
+  const hideTimer = useRef<number | null>(null)
+  const following = useRef(true)
 
   const layout = useMemo(() => {
     const kindOf = kindLookup(nodes)
@@ -93,13 +95,46 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
   const lit =
     hovered !== null && 'event_id' in hovered ? hovered.event_id : pinned
 
+  // A long tooltip is worth reading, and reading it means reaching it with
+  // the pointer. Leaving a band therefore does not put the tooltip away at
+  // once: the pause is long enough to cross the gap, and arriving on the
+  // tooltip cancels it. Landing on another band cancels it too, so moving
+  // along a chain still feels immediate.
+  const cancelHide = () => {
+    if (hideTimer.current !== null) {
+      clearTimeout(hideTimer.current)
+      hideTimer.current = null
+    }
+  }
+  const show = (what: LayoutNode | LayoutLink) => {
+    cancelHide()
+    following.current = true
+    setHovered(what)
+  }
+  const hideSoon = () => {
+    cancelHide()
+    // Stops where it is. While it still follows the pointer it sits a fixed
+    // distance ahead, so moving towards it only pushes it along and it can
+    // never be caught.
+    following.current = false
+    hideTimer.current = window.setTimeout(() => setHovered(null), 200)
+  }
+  useEffect(() => cancelHide, [])
+
   // Written straight to the node so following the pointer never re-renders
   // the picture; only which band is hovered is React's business.
   const moveTip = (event: React.MouseEvent) => {
     const tip = tipRef.current
-    if (tip === null) return
-    tip.style.left = `${Math.min(event.clientX + 14, window.innerWidth - 360)}px`
-    tip.style.top = `${event.clientY + 14}px`
+    if (tip === null || !following.current) return
+    // Flipped to the other side of the pointer rather than squeezed against
+    // the edge, so a tooltip near the bottom of the window stays whole and
+    // stays out from under the pointer.
+    const gap = 14
+    const { offsetWidth: width, offsetHeight: height } = tip
+    const right = event.clientX + gap + width < window.innerWidth
+    const below = event.clientY + gap + height < window.innerHeight
+    tip.style.left = `${Math.max(8, right ? event.clientX + gap : event.clientX - gap - width)}px`
+    tip.style.top = `${Math.max(8, below ? event.clientY + gap : event.clientY - gap - height)}px`
   }
 
   return (
@@ -130,8 +165,8 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
                   ? Math.max(3, link.width ?? 1)
                   : Math.max(1, link.width ?? 1)
               }
-              onMouseEnter={() => setHovered(link)}
-              onMouseLeave={() => setHovered(null)}
+              onMouseEnter={() => show(link)}
+              onMouseLeave={hideSoon}
               // A bundle opens on click; an ordinary band pins its chain.
               onClick={() =>
                 isOthers(link)
@@ -152,8 +187,8 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
                 height={Math.max(1, (node.y1 ?? 0) - (node.y0 ?? 0))}
                 className={node.kind}
                 fill={node.kind === 'mint' ? palette.colours.get('mint') : undefined}
-                onMouseEnter={() => setHovered(node)}
-                onMouseLeave={() => setHovered(null)}
+                onMouseEnter={() => show(node)}
+                onMouseLeave={hideSoon}
               />
               {/* Labels point away from the picture so nothing overlaps the
                   bands. The seed has bands on both sides, so its label goes
@@ -177,7 +212,12 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
         </g>
       </svg>
 
-      <div ref={tipRef} className={`tip${hovered === null ? '' : ' visible'}`}>
+      <div
+        ref={tipRef}
+        className={`tip${hovered === null ? '' : ' visible'}`}
+        onMouseEnter={cancelHide}
+        onMouseLeave={() => setHovered(null)}
+      >
         {hovered !== null &&
           ('event_id' in hovered ? (
             <LinkTip link={hovered} kindOf={kindOf} addressOf={addressOf} />
@@ -220,6 +260,21 @@ function LinkTip({
     })
   }
 
+  // One line per origin, for the same reason. A rolled-up band strings its
+  // members' lists together, and one origin can feed several of them, so
+  // without this the same address appears once per member, each time with
+  // a fraction of what it really contributed. Mints share a key here as
+  // they do in the colouring, being one story wherever they sit.
+  const byOrigin = new Map<string, number>()
+  for (const origin of link.origins) {
+    const key = originKey(origin.origin, kindOf)
+    byOrigin.set(key, (byOrigin.get(key) ?? 0) + origin.amount)
+  }
+
+  // Largest first, so the lines worth reading are the ones at the top.
+  const origins = [...byOrigin].sort((a, b) => b[1] - a[1])
+  const deposits = [...byTx].sort((a, b) => b[1].amount - a[1].amount)
+
   return (
     <>
       <b>{btc(link.value ?? 0)}</b>
@@ -227,20 +282,17 @@ function LinkTip({
       <div className="dim">event {shortId(link.event_id)}</div>
 
       <div className="tip-heading">from</div>
-      {link.origins.map((origin) => {
-        const key = originKey(origin.origin, kindOf)
-        return (
-          <div key={origin.origin}>
-            {key === 'mint' ? '⛏ mint' : shortId(addressOf(origin.origin))}{' '}
-            <span className="dim">
-              {((origin.amount / (link.value ?? 1)) * 100).toFixed(1)}% · {btc(origin.amount)}
-            </span>
-          </div>
-        )
-      })}
+      {origins.map(([key, amount]) => (
+        <div key={key}>
+          {key === 'mint' ? '⛏ mint' : shortId(addressOf(key))}{' '}
+          <span className="dim">
+            {((amount / (link.value ?? 1)) * 100).toFixed(1)}% · {btc(amount)}
+          </span>
+        </div>
+      ))}
 
       <div className="tip-heading">deposits</div>
-      {[...byTx].map(([via_tx, detail]) => (
+      {deposits.map(([via_tx, detail]) => (
         <div key={via_tx} className="dim">
           {utc(detail.block_timestamp)} · {btc(detail.amount)} · {shortId(via_tx)}
         </div>

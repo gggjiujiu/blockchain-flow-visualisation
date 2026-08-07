@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import './App.css'
 import Sankey from './sankey/Sankey'
 import { aggregate } from './sankey/aggregate'
+import { shortAddress } from './format'
 import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
 
 // Ethereum is in the chain registry but its ledger is not built yet, so
@@ -216,12 +217,33 @@ export default function App() {
                     onChange={(e) => setLimit(Math.max(1, Number(e.target.value)))}
                   />
                 </label>
-                {expanded.size > 0 && (
-                  <button type="button" onClick={() => setExpanded(new Set())}>
-                    Collapse all ({expanded.size})
-                  </button>
-                )}
               </div>
+
+              {/* Opening a bundle removes the very band that was clicked,
+                  so the picture holds nothing to click a second time. The
+                  way back is listed here instead, which also answers what
+                  has been opened at all: the chart alone does not say. */}
+              {shown.opened.length > 0 && (
+                <div className="opened">
+                  <span className="status">Opened</span>
+                  {shown.opened.map((group) => (
+                    <button
+                      key={group.groupKey}
+                      type="button"
+                      onClick={() => toggleBundle(group.groupKey)}
+                      title={`${group.address} · event ${group.eventId}`}
+                    >
+                      {group.inward ? 'into' : 'out of'}{' '}
+                      {shortAddress(group.address)} · {group.hiding} more ✕
+                    </button>
+                  ))}
+                  {shown.opened.length > 1 && (
+                    <button type="button" onClick={() => setExpanded(new Set())}>
+                      Collapse all
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* A changed key makes React drop the old chart and build a
                   new one, which is how its own state starts fresh: the

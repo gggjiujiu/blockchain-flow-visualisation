@@ -104,6 +104,22 @@ button[type='submit'] {
   width: 5rem;
 }
 
+.opened {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.opened button {
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
 .node rect.others {
   fill: var(--text-secondary);
 }
@@ -163,9 +179,15 @@ button[type='submit'] {
 
 .tip {
   position: fixed;
+  /* Out of the way until it is shown, so it never swallows a click meant
+     for a band underneath it. */
   pointer-events: none;
   opacity: 0;
   max-width: 340px;
+  /* Long enough to be worth scrolling, short enough to leave the picture
+     visible around it. */
+  max-height: 60vh;
+  overflow-y: auto;
   padding: 0.5rem 0.65rem;
   border-radius: 6px;
   background: var(--tip-bg);
@@ -179,6 +201,8 @@ button[type='submit'] {
 
 .tip.visible {
   opacity: 1;
+  /* Reachable once shown, which is what lets a long one be scrolled. */
+  pointer-events: auto;
 }
 
 .tip .dim {

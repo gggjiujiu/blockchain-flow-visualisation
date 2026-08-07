@@ -70,9 +70,26 @@ function hiddenBehind(roots: Set<string>, links: Link[], event_id: string): Set<
   return hidden
 }
 
+/** A group the reader has opened, described well enough to offer closing
+ * it again. Once open there is no bundle left on the picture to click, so
+ * the way back has to be offered somewhere else. */
+export interface OpenedGroup {
+  groupKey: string
+  /** The node the bands fan into or out of, and its address. */
+  address: string
+  eventId: string
+  /** True when the bands run into the node, false when they leave it. */
+  inward: boolean
+  /** How many bands would go back into a bundle if this were closed, which
+   * is the number the bundle was labelled with before it was opened. The
+   * group's own size would count bands that were never rolled up. */
+  hiding: number
+}
+
 export interface Aggregated {
   nodes: Node[]
   links: Link[]
+  opened: OpenedGroup[]
 }
 
 /**
@@ -94,8 +111,10 @@ export function aggregate(
     else group.push(link)
   }
 
+  const addresses = new Map(nodes.map((node) => [node.id, node.address]))
   const kept: Link[] = []
   const rolledUp: { key: string; members: Link[] }[] = []
+  const opened: OpenedGroup[] = []
 
   for (const [key, group] of groups) {
     // One over the limit is left alone: a bundle standing for a single
@@ -103,6 +122,19 @@ export function aggregate(
     // replaces, saving nothing while hiding which address it was and
     // asking for a click to find out.
     if (group.length <= limit + 1 || expanded.has(key)) {
+      // Only groups that would otherwise be rolled up are worth reporting:
+      // the rest are whole because they are small, not because anyone
+      // opened them, and closing them would do nothing.
+      if (expanded.has(key) && group.length > limit + 1) {
+        const inner = innerEnd(group[0])
+        opened.push({
+          groupKey: key,
+          address: addresses.get(inner) ?? inner,
+          eventId: group[0].event_id,
+          inward: group[0].hop > 0,
+          hiding: group.length - limit,
+        })
+      }
       kept.push(...group)
       continue
     }
@@ -169,7 +201,7 @@ export function aggregate(
   })
 
   const drawn = [...surviving, ...bundles]
-  return { nodes: nodesOf(drawn, [...nodes, ...stands]), links: drawn }
+  return { nodes: nodesOf(drawn, [...nodes, ...stands]), links: drawn, opened }
 }
 
 /** The nodes the surviving links mention, in the order they first appear. */
