@@ -74,7 +74,8 @@ export interface Aggregated {
 
 /**
  * Show the `limit` largest bands of each group and roll the rest into one,
- * except for the groups named in `expanded`, which are left whole.
+ * except for the groups named in `expanded`, which are left whole, and for
+ * groups only one over the limit, where rolling up would save nothing.
  */
 export function aggregate(
   nodes: Node[],
@@ -94,7 +95,11 @@ export function aggregate(
   const rolledUp: { key: string; members: Link[] }[] = []
 
   for (const [key, group] of groups) {
-    if (group.length <= limit || expanded.has(key)) {
+    // One over the limit is left alone: a bundle standing for a single
+    // band would take the same row and the same node as the band it
+    // replaces, saving nothing while hiding which address it was and
+    // asking for a click to find out.
+    if (group.length <= limit + 1 || expanded.has(key)) {
       kept.push(...group)
       continue
     }

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import './App.css'
 import Sankey from './sankey/Sankey'
+import { aggregate } from './sankey/aggregate'
 import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
 
 // Ethereum is in the chain registry but its ledger is not built yet, so
@@ -48,10 +49,19 @@ export default function App() {
   const [result, setResult] = useState<QueryResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  // How many bands one node shows within one event on one side before the
+  // rest are rolled into a single bundle, and which of those bundles the
+  // reader has opened. What to show is decided here and the picture is
+  // handed the result, so the counts below can say what is on screen.
+  const [limit, setLimit] = useState(10)
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
   const run = useCallback(async (params: QueryParams) => {
     setLoading(true)
     setError(null)
+    // Opened bundles name groups of the graph being replaced, so they mean
+    // nothing to the next one.
+    setExpanded(new Set())
     try {
       setResult(await fetchQuery(params))
     } catch (e) {
@@ -80,6 +90,17 @@ export default function App() {
     // Written on submit only, so typing does not fill the history.
     window.history.pushState(null, '', `?${searchFromParams(form)}`)
     void run(form)
+  }
+
+  const shown = useMemo(
+    () => (result === null ? null : aggregate(result.nodes, result.links, limit, expanded)),
+    [result, limit, expanded],
+  )
+
+  const toggleBundle = (groupKey: string) => {
+    const next = new Set(expanded)
+    if (!next.delete(groupKey)) next.add(groupKey)
+    setExpanded(next)
   }
 
   const field = (key: keyof QueryParams) => ({
@@ -142,10 +163,14 @@ export default function App() {
 
       {error !== null && <p className="error">{error}</p>}
 
-      {result !== null && (
+      {result !== null && shown !== null && (
         <section>
+          {/* What the query answered, which is not what the picture shows:
+              the roll-up below can leave most of it out. The time belongs
+              here because it is a property of the query, not of how much
+              of it ends up drawn. */}
           <p className="status">
-            {result.nodes.length} nodes · {result.links.length} links ·{' '}
+            Original: {result.nodes.length} nodes · {result.links.length} links ·{' '}
             {result.elapsed_ms} ms
           </p>
 
@@ -160,7 +185,42 @@ export default function App() {
             </div>
           )}
 
-          <Sankey nodes={result.nodes} links={result.links} />
+          {/* An empty answer is not a failure, so it is said plainly here
+              rather than in the warning bar, which means the picture is
+              wrong. It talks about the query and not about the address,
+              because with both hop counts at 0 the address may well be
+              busy and we simply asked for nothing. */}
+          {result.links.length === 0 ? (
+            <p className="empty">This query has nothing to draw.</p>
+          ) : (
+            <>
+              <div className="controls">
+                <p className="status">
+                  Shown: {shown.nodes.length} nodes · {shown.links.length} links
+                </p>
+                {/* Named for node and event together because that is the
+                    unit the ranking works on. Calling it per node would
+                    understate it: a node caught up in three events shows
+                    up to three times this many. */}
+                <label title="Each node shows at most this many bands on each side within one event. The rest are rolled into a single band, which opens on click.">
+                  Bands per node &amp; event
+                  <input
+                    type="number"
+                    min="1"
+                    value={limit}
+                    onChange={(e) => setLimit(Math.max(1, Number(e.target.value)))}
+                  />
+                </label>
+                {expanded.size > 0 && (
+                  <button type="button" onClick={() => setExpanded(new Set())}>
+                    Collapse all ({expanded.size})
+                  </button>
+                )}
+              </div>
+
+              <Sankey nodes={shown.nodes} links={shown.links} onOpenBundle={toggleBundle} />
+            </>
+          )}
         </section>
       )}
     </main>

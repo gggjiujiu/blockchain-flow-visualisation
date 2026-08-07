@@ -49,6 +49,12 @@ button[type='submit'] {
   opacity: 0.75;
 }
 
+.empty {
+  margin: 1.5rem 0;
+  font-size: 0.95rem;
+  opacity: 0.75;
+}
+
 .error,
 .warning {
   border-left: 3px solid currentColor;
@@ -86,6 +92,12 @@ button[type='submit'] {
   align-items: flex-end;
   gap: 1rem;
   margin-bottom: 0.75rem;
+}
+
+/* The drawn counts sit on the same row as the controls that decide them,
+   and push the controls to the far side. */
+.controls .status {
+  margin: 0 auto 0 0;
 }
 
 .controls input {
