@@ -1,0 +1,236 @@
+{
+  "nodes": [
+    { "id": "1:0_1payer1aaaaaaaaaa", "address": "0_1payer1aaaaaaaaaa", "hop": 1, "kind": "address" },
+    { "id": "1:0_1payer2bbbbbbbbbb", "address": "0_1payer2bbbbbbbbbb", "hop": 1, "kind": "address" },
+    { "id": "1:0_1payer3cccccccccc", "address": "0_1payer3cccccccccc", "hop": 1, "kind": "address" },
+    { "id": "1:0_1payer4dddddddddd", "address": "0_1payer4dddddddddd", "hop": 1, "kind": "address" },
+    { "id": "1:0_1payer5eeeeeeeeee", "address": "0_1payer5eeeeeeeeee", "hop": 1, "kind": "address" },
+    { "id": "2:0_1behind5xxxxxxxxx", "address": "0_1behind5xxxxxxxxx", "hop": 2, "kind": "address" },
+    { "id": "2:0_1behind5yyyyyyyyy", "address": "0_1behind5yyyyyyyyy", "hop": 2, "kind": "address" },
+    { "id": "2:0_1behind5zzzzzzzzz", "address": "0_1behind5zzzzzzzzz", "hop": 2, "kind": "address" },
+    { "id": "2:0_1behind5wwwwwwwww", "address": "0_1behind5wwwwwwwww", "hop": 2, "kind": "address" },
+    { "id": "1:0_1payer6ffffffffff", "address": "0_1payer6ffffffffff", "hop": 1, "kind": "address" },
+    { "id": "1:0_1payer7gggggggggg", "address": "0_1payer7gggggggggg", "hop": 1, "kind": "address" },
+    { "id": "0:0_1seedw5t3g9h2l4pc", "address": "0_1seedw5t3g9h2l4pc", "hop": 0, "kind": "seed" },
+    { "id": "-1:0_1payee1hhhhhhhhhh", "address": "0_1payee1hhhhhhhhhh", "hop": -1, "kind": "address" },
+    { "id": "-1:0_1payee2iiiiiiiiii", "address": "0_1payee2iiiiiiiiii", "hop": -1, "kind": "address" },
+    { "id": "-1:0_1payee3jjjjjjjjjj", "address": "0_1payee3jjjjjjjjjj", "hop": -1, "kind": "address" },
+    { "id": "-2:0_1onward1kkkkkkkkk", "address": "0_1onward1kkkkkkkkk", "hop": -2, "kind": "address" },
+    { "id": "-2:0_1onward2llllllllll", "address": "0_1onward2llllllllll", "hop": -2, "kind": "address" },
+    { "id": "-2:0_1onward3mmmmmmmmm", "address": "0_1onward3mmmmmmmmm", "hop": -2, "kind": "address" },
+    { "id": "-2:0_1onward4nnnnnnnnn", "address": "0_1onward4nnnnnnnnn", "hop": -2, "kind": "address" }
+  ],
+  "links": [
+    {
+      "source": "1:0_1payer1aaaaaaaaaa",
+      "target": "0:0_1seedw5t3g9h2l4pc",
+      "value": 500000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 1,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_payer1_pays_seed", "amount": 500000000, "block_timestamp": 1231459200 }],
+      "origins": [{ "origin": "1:0_1payer1aaaaaaaaaa", "amount": 500000000 }]
+    },
+    {
+      "source": "1:0_1payer2bbbbbbbbbb",
+      "target": "0:0_1seedw5t3g9h2l4pc",
+      "value": 400000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 1,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_payer2_pays_seed", "amount": 400000000, "block_timestamp": 1231462800 }],
+      "origins": [{ "origin": "1:0_1payer2bbbbbbbbbb", "amount": 400000000 }]
+    },
+    {
+      "source": "1:0_1payer3cccccccccc",
+      "target": "0:0_1seedw5t3g9h2l4pc",
+      "value": 300000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 1,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_payer3_pays_seed", "amount": 300000000, "block_timestamp": 1231466400 }],
+      "origins": [{ "origin": "1:0_1payer3cccccccccc", "amount": 300000000 }]
+    },
+    {
+      "source": "1:0_1payer4dddddddddd",
+      "target": "0:0_1seedw5t3g9h2l4pc",
+      "value": 200000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 1,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_payer4_pays_seed", "amount": 200000000, "block_timestamp": 1231470000 }],
+      "origins": [{ "origin": "1:0_1payer4dddddddddd", "amount": 200000000 }]
+    },
+    {
+      "source": "1:0_1payer5eeeeeeeeee",
+      "target": "0:0_1seedw5t3g9h2l4pc",
+      "value": 100000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 1,
+      "stop": null,
+      "details": [{ "via_tx": "tx_payer5_pays_seed", "amount": 100000000, "block_timestamp": 1231473600 }],
+      "origins": [
+        { "origin": "2:0_1behind5xxxxxxxxx", "amount": 40000000 },
+        { "origin": "2:0_1behind5yyyyyyyyy", "amount": 30000000 },
+        { "origin": "2:0_1behind5zzzzzzzzz", "amount": 20000000 },
+        { "origin": "2:0_1behind5wwwwwwwww", "amount": 10000000 }
+      ]
+    },
+    {
+      "source": "2:0_1behind5xxxxxxxxx",
+      "target": "1:0_1payer5eeeeeeeeee",
+      "value": 40000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 2,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_x_pays_payer5", "amount": 40000000, "block_timestamp": 1231372800 }],
+      "origins": [{ "origin": "2:0_1behind5xxxxxxxxx", "amount": 40000000 }]
+    },
+    {
+      "source": "2:0_1behind5yyyyyyyyy",
+      "target": "1:0_1payer5eeeeeeeeee",
+      "value": 30000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 2,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_y_pays_payer5", "amount": 30000000, "block_timestamp": 1231376400 }],
+      "origins": [{ "origin": "2:0_1behind5yyyyyyyyy", "amount": 30000000 }]
+    },
+    {
+      "source": "2:0_1behind5zzzzzzzzz",
+      "target": "1:0_1payer5eeeeeeeeee",
+      "value": 20000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 2,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_z_pays_payer5", "amount": 20000000, "block_timestamp": 1231380000 }],
+      "origins": [{ "origin": "2:0_1behind5zzzzzzzzz", "amount": 20000000 }]
+    },
+    {
+      "source": "2:0_1behind5wwwwwwwww",
+      "target": "1:0_1payer5eeeeeeeeee",
+      "value": 10000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 2,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_w_pays_payer5", "amount": 10000000, "block_timestamp": 1231383600 }],
+      "origins": [{ "origin": "2:0_1behind5wwwwwwwww", "amount": 10000000 }]
+    },
+    {
+      "source": "1:0_1payer6ffffffffff",
+      "target": "0:0_1seedw5t3g9h2l4pc",
+      "value": 300000000,
+      "event_id": "tx_seed_spend_02",
+      "hop": 1,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_payer6_pays_seed", "amount": 300000000, "block_timestamp": 1231545600 }],
+      "origins": [{ "origin": "1:0_1payer6ffffffffff", "amount": 300000000 }]
+    },
+    {
+      "source": "1:0_1payer7gggggggggg",
+      "target": "0:0_1seedw5t3g9h2l4pc",
+      "value": 200000000,
+      "event_id": "tx_seed_spend_02",
+      "hop": 1,
+      "stop": "hop limit",
+      "details": [{ "via_tx": "tx_payer7_pays_seed", "amount": 200000000, "block_timestamp": 1231549200 }],
+      "origins": [{ "origin": "1:0_1payer7gggggggggg", "amount": 200000000 }]
+    },
+    {
+      "source": "0:0_1seedw5t3g9h2l4pc",
+      "target": "-1:0_1payee1hhhhhhhhhh",
+      "value": 400000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 0,
+      "stop": null,
+      "details": [{ "via_tx": "tx_seed_spend_01", "amount": 400000000, "block_timestamp": 1231632000 }],
+      "origins": [
+        { "origin": "1:0_1payer1aaaaaaaaaa", "amount": 250000000 },
+        { "origin": "1:0_1payer2bbbbbbbbbb", "amount": 150000000 }
+      ]
+    },
+    {
+      "source": "0:0_1seedw5t3g9h2l4pc",
+      "target": "-1:0_1payee2iiiiiiiiii",
+      "value": 300000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 0,
+      "stop": null,
+      "details": [{ "via_tx": "tx_seed_spend_01", "amount": 300000000, "block_timestamp": 1231632000 }],
+      "origins": [
+        { "origin": "1:0_1payer3cccccccccc", "amount": 200000000 },
+        { "origin": "1:0_1payer4dddddddddd", "amount": 100000000 }
+      ]
+    },
+    {
+      "source": "0:0_1seedw5t3g9h2l4pc",
+      "target": "-1:0_1payee3jjjjjjjjjj",
+      "value": 200000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": 0,
+      "stop": null,
+      "details": [{ "via_tx": "tx_seed_spend_01", "amount": 200000000, "block_timestamp": 1231632000 }],
+      "origins": [
+        { "origin": "1:0_1payer1aaaaaaaaaa", "amount": 100000000 },
+        { "origin": "2:0_1behind5xxxxxxxxx", "amount": 40000000 },
+        { "origin": "2:0_1behind5yyyyyyyyy", "amount": 30000000 },
+        { "origin": "2:0_1behind5zzzzzzzzz", "amount": 20000000 },
+        { "origin": "2:0_1behind5wwwwwwwww", "amount": 10000000 }
+      ]
+    },
+    {
+      "source": "-1:0_1payee2iiiiiiiiii",
+      "target": "-2:0_1onward1kkkkkkkkk",
+      "value": 120000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": -1,
+      "stop": null,
+      "details": [{ "via_tx": "tx_payee2_spends_1", "amount": 120000000, "block_timestamp": 1231718400 }],
+      "origins": [
+        { "origin": "1:0_1payer3cccccccccc", "amount": 80000000 },
+        { "origin": "1:0_1payer4dddddddddd", "amount": 40000000 }
+      ]
+    },
+    {
+      "source": "-1:0_1payee2iiiiiiiiii",
+      "target": "-2:0_1onward2llllllllll",
+      "value": 90000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": -1,
+      "stop": null,
+      "details": [{ "via_tx": "tx_payee2_spends_2", "amount": 90000000, "block_timestamp": 1231722000 }],
+      "origins": [
+        { "origin": "1:0_1payer3cccccccccc", "amount": 60000000 },
+        { "origin": "1:0_1payer4dddddddddd", "amount": 30000000 }
+      ]
+    },
+    {
+      "source": "-1:0_1payee2iiiiiiiiii",
+      "target": "-2:0_1onward3mmmmmmmmm",
+      "value": 60000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": -1,
+      "stop": null,
+      "details": [{ "via_tx": "tx_payee2_spends_3", "amount": 60000000, "block_timestamp": 1231725600 }],
+      "origins": [
+        { "origin": "1:0_1payer3cccccccccc", "amount": 40000000 },
+        { "origin": "1:0_1payer4dddddddddd", "amount": 20000000 }
+      ]
+    },
+    {
+      "source": "-1:0_1payee2iiiiiiiiii",
+      "target": "-2:0_1onward4nnnnnnnnn",
+      "value": 30000000,
+      "event_id": "tx_seed_spend_01",
+      "hop": -1,
+      "stop": null,
+      "details": [{ "via_tx": "tx_payee2_spends_4", "amount": 30000000, "block_timestamp": 1231729200 }],
+      "origins": [
+        { "origin": "1:0_1payer3cccccccccc", "amount": 20000000 },
+        { "origin": "1:0_1payer4dddddddddd", "amount": 10000000 }
+      ]
+    }
+  ],
+  "elapsed_ms": 6,
+  "warnings": []
+}
