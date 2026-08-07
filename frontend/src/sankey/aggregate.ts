@@ -41,6 +41,11 @@ const groupKeyOf = (link: Link): string =>
 const outerEnd = (link: Link): string =>
   link.hop > 0 ? link.source : link.target
 
+/** The other end, the one nearer the seed. An edge always runs from the
+ * outer end towards the seed, whichever side of it we are on. */
+const innerEnd = (link: Link): string =>
+  link.hop > 0 ? link.target : link.source
+
 /**
  * Everything reachable outwards from these nodes, within one event. When a
  * band is rolled up its far end goes with it, and so must whatever hangs
@@ -54,11 +59,9 @@ function hiddenBehind(roots: Set<string>, links: Link[], event_id: string): Set<
     growing = false
     for (const link of links) {
       if (link.event_id !== event_id) continue
-      // An edge always runs from the outer end towards the seed, so the
-      // node one step further out is hidden when the inner one is.
-      const inner = link.hop > 0 ? link.target : link.source
+      // The node one step further out is hidden when the inner one is.
       const outer = outerEnd(link)
-      if (hidden.has(inner) && !hidden.has(outer)) {
+      if (hidden.has(innerEnd(link)) && !hidden.has(outer)) {
         hidden.add(outer)
         growing = true
       }
@@ -127,24 +130,32 @@ export function aggregate(
       !hidden.has(hiddenIn(link.event_id, link.target)),
   )
 
-  const bundles: Link[] = rolledUp.map(({ key, members }) => {
-    const first = members[0]
-    const value = members.reduce((sum, link) => sum + link.value, 0)
-    const stand = `${OTHERS_PREFIX}${key}`
-    return {
-      ...first,
-      source: first.hop > 0 ? stand : first.source,
-      target: first.hop > 0 ? first.target : stand,
-      value,
-      // A bundle mixes whatever its members were stopped for, so it claims
-      // no single reason of its own.
-      stop: null,
-      details: members.flatMap((link) => link.details),
-      origins: members.flatMap((link) => link.origins),
-      members,
-      groupKey: key,
-    } as OthersLink
-  })
+  // A group whose own inner end went with someone else's roll-up is not in
+  // the picture at all, so it gets no band either. Without this the tidying
+  // above would drop its ordinary bands while its rolled-up one survived,
+  // leaving a lone band pointing at a node nothing else reaches. Nothing
+  // cancels itself here: rolling a group up hides ends on its outer side,
+  // never the one it hangs from.
+  const bundles: Link[] = rolledUp
+    .filter(({ members }) => !hidden.has(hiddenIn(members[0].event_id, innerEnd(members[0]))))
+    .map(({ key, members }) => {
+      const first = members[0]
+      const value = members.reduce((sum, link) => sum + link.value, 0)
+      const stand = `${OTHERS_PREFIX}${key}`
+      return {
+        ...first,
+        source: first.hop > 0 ? stand : first.source,
+        target: first.hop > 0 ? first.target : stand,
+        value,
+        // A bundle mixes whatever its members were stopped for, so it
+        // claims no single reason of its own.
+        stop: null,
+        details: members.flatMap((link) => link.details),
+        origins: members.flatMap((link) => link.origins),
+        members,
+        groupKey: key,
+      } as OthersLink
+    })
 
   // A stand-in node per bundle, named by how many it speaks for.
   const stands: Node[] = bundles.map((bundle) => {

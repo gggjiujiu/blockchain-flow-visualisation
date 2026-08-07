@@ -55,13 +55,18 @@ export default function App() {
   // handed the result, so the counts below can say what is on screen.
   const [limit, setLimit] = useState(10)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  // Counts queries rather than naming them, so that running the same one
+  // again still counts as starting over. See where it is used below.
+  const [runId, setRunId] = useState(0)
 
   const run = useCallback(async (params: QueryParams) => {
     setLoading(true)
     setError(null)
-    // Opened bundles name groups of the graph being replaced, so they mean
-    // nothing to the next one.
+    // A new query is a new picture, and nothing about how the last one was
+    // being looked at carries over. Opened bundles name groups of the graph
+    // being replaced, and the chart below starts over for the same reason.
     setExpanded(new Set())
+    setRunId((n) => n + 1)
     try {
       setResult(await fetchQuery(params))
     } catch (e) {
@@ -218,7 +223,19 @@ export default function App() {
                 )}
               </div>
 
-              <Sankey nodes={shown.nodes} links={shown.links} onOpenBundle={toggleBundle} />
+              {/* A changed key makes React drop the old chart and build a
+                  new one, which is how its own state starts fresh: the
+                  pinned highlight holds an event id, and left alone it
+                  would survive into a graph that has no such event, where
+                  it dims every band as not-the-chosen-one. Clearing that
+                  one field by hand would work today and break again the
+                  day the chart remembers something else. */}
+              <Sankey
+                key={runId}
+                nodes={shown.nodes}
+                links={shown.links}
+                onOpenBundle={toggleBundle}
+              />
             </>
           )}
         </section>
