@@ -12,11 +12,14 @@ class ChainInfo:
     ledger_sid: str  # SID namespace used in the data, e.g. "ethereum-mainnet"
     sid_prefix: str  # address/tx SID prefix (tx_sid = "<sid_prefix>_<tx_hash>");
                      # note token SIDs use ledger_sid as prefix instead
+    unit_scale: int  # smallest units in one coin: 1 BTC is 100_000_000 satoshi.
 
 
 _REGISTRY: dict[str, ChainInfo] = {
-    "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet", sid_prefix="1"),
-    "bitcoin": ChainInfo(id="bitcoin", ledger_sid="bitcoin-mainnet", sid_prefix="0"),
+    "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet",
+                          sid_prefix="1", unit_scale=10**18),
+    "bitcoin": ChainInfo(id="bitcoin", ledger_sid="bitcoin-mainnet",
+                         sid_prefix="0", unit_scale=10**8),
 }
 
 

@@ -38,12 +38,17 @@ def query(
     token: str | None = None,
 ) -> dict:
     """Trace one seed address's in-window money and return the Sankey graph,
-    with how long the query took and any verification messages."""
+    with how long the query took and any verification messages.
+
+    min_amount comes in as whole coins and is converted here; every amount
+    going back out is in the smallest unit."""
     started = time.monotonic()
     try:
-        limits = Limits(max_in_hops, max_out_hops,
-                        Fraction(min_amount), max_passbook_rows)
         chain_info = chains.get(chain)
+        # Fraction keeps the decimal exact; float would not.
+        limits = Limits(max_in_hops, max_out_hops,
+                        Fraction(min_amount) * chain_info.unit_scale,
+                        max_passbook_rows)
         window_start_ts, before_ts = window_bounds(window_start, window_end)
 
         with db.connect(read_only=True) as conn:

@@ -180,8 +180,11 @@ export default function App() {
         </label>
 
         <label>
-          Min amount (satoshi)
-          <input type="number" min="0" {...field('min_amount')} />
+          Min amount (BTC)
+          {/* step="any" allows decimals. Without it the browser rejects
+              0.01. The value is sent unchanged; the back end converts BTC
+              to satoshi. */}
+          <input type="number" min="0" step="any" {...field('min_amount')} />
         </label>
 
         <button type="submit" disabled={loading}>
