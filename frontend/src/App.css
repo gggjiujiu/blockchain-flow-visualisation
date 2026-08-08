@@ -213,3 +213,131 @@ button[type='submit'] {
   margin-top: 0.4rem;
   font-weight: 600;
 }
+
+/* A line of the tooltip that happens to be clickable, so it is styled as
+   the text it sits among rather than as a button. */
+.tip-more {
+  display: block;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-top: 0.15rem;
+  text-align: left;
+  opacity: 0.7;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.tip-more:hover {
+  opacity: 1;
+}
+
+/* --- the details window --- */
+
+.detail {
+  width: min(62rem, 92vw);
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.detail::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.detail h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.3rem;
+}
+
+.detail-close {
+  float: right;
+  font: inherit;
+  line-height: 1;
+  padding: 0.2rem 0.5rem;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Label and value in two columns, the values free to be long: an address
+   is never shortened here, that being the point of this window. */
+.detail-head {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 0.75rem;
+  margin: 0 0 1.25rem;
+  font-size: 0.8rem;
+}
+
+.detail-head dt {
+  opacity: 0.7;
+}
+
+.detail-head dd {
+  margin: 0;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.detail-lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+}
+
+@media (max-width: 46rem) {
+  .detail-lists {
+    grid-template-columns: 1fr;
+  }
+}
+
+.detail-lists h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Each list scrolls on its own, so a long one cannot push the other out
+   of sight. */
+.detail-lists ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 45vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.detail-lists li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.detail-lists li:last-child {
+  border-bottom: 0;
+}
+
+.detail-lists .id {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.detail-lists .dim {
+  opacity: 0.7;
+  white-space: nowrap;
+}

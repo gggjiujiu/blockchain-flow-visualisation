@@ -20,6 +20,10 @@ const NODE_PADDING = 16
 // its node rather than beside it.
 const MARGIN = { top: 24, right: 250, bottom: 10, left: 250 }
 const MAX_WIDTH = 1400
+// How long the tooltip stays after the pointer leaves a band. It is a
+// deliberate move to go and read one, and it only ever lingers over empty
+// space: arriving on another band replaces it at once.
+const TIP_LINGER_MS = 1000
 
 type LayoutNode = SankeyNode<Node, Link>
 type LayoutLink = SankeyLink<Node, Link>
@@ -41,7 +45,11 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
   // separate bands. Lighting the whole event at once is what puts them
   // back together: hover to follow one, click to keep it lit.
   const [pinned, setPinned] = useState<string | null>(null)
+  // The band whose details are open, held as a copy of what was hovered so
+  // the window keeps saying what it said when it was opened.
+  const [detail, setDetail] = useState<LayoutLink | null>(null)
   const tipRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const hideTimer = useRef<number | null>(null)
   const following = useRef(true)
 
@@ -117,9 +125,27 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
     // distance ahead, so moving towards it only pushes it along and it can
     // never be caught.
     following.current = false
-    hideTimer.current = window.setTimeout(() => setHovered(null), 200)
+    hideTimer.current = window.setTimeout(() => setHovered(null), TIP_LINGER_MS)
   }
   useEffect(() => cancelHide, [])
+
+  // Opened as a modal so the browser handles Esc and the backdrop, which
+  // saves writing focus handling of our own.
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog === null) return
+    if (detail !== null && !dialog.open) dialog.showModal()
+    if (detail === null && dialog.open) dialog.close()
+  }, [detail])
+
+  // The tooltip goes away as the window opens: two panels of the same
+  // thing, one of them following the pointer, is a mess.
+  const openDetail = () => {
+    if (hovered === null || !('event_id' in hovered)) return
+    cancelHide()
+    setDetail(hovered)
+    setHovered(null)
+  }
 
   // Written straight to the node so following the pointer never re-renders
   // the picture; only which band is hovered is React's business.
@@ -220,11 +246,36 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
       >
         {hovered !== null &&
           ('event_id' in hovered ? (
-            <LinkTip link={hovered} kindOf={kindOf} addressOf={addressOf} />
+            <LinkTip
+              link={hovered}
+              kindOf={kindOf}
+              addressOf={addressOf}
+              onExpand={openDetail}
+            />
           ) : (
             <NodeTip node={hovered} />
           ))}
       </div>
+
+      <dialog
+        ref={dialogRef}
+        className="detail"
+        // Esc and the close button both raise this, so one handler puts the
+        // state back in step however the window was dismissed.
+        onClose={() => setDetail(null)}
+        // A click that lands on the dialog itself rather than on anything
+        // inside it is a click on the backdrop.
+        onClick={(event) => {
+          if (event.target === dialogRef.current) setDetail(null)
+        }}
+      >
+        <button type="button" className="detail-close" onClick={() => setDetail(null)}>
+          ✕
+        </button>
+        {detail !== null && (
+          <LinkDetails link={detail} kindOf={kindOf} addressOf={addressOf} />
+        )}
+      </dialog>
     </div>
   )
 }
@@ -240,18 +291,26 @@ function NodeTip({ node }: { node: LayoutNode }) {
   )
 }
 
-function LinkTip({
-  link,
-  kindOf,
-  addressOf,
-}: {
-  link: LayoutLink
-  kindOf: (id: string) => string
-  addressOf: (id: string) => string
-}) {
-  // One line per deposit. The same deposit can appear twice in a band,
-  // once for each downstream payment it was traced for, so add those up.
-  const byTx = new Map<string, { block_timestamp: number; amount: number }>()
+type Deposit = { block_timestamp: number; amount: number }
+type KindOf = (id: string) => string
+type AddressOf = (id: string) => string
+
+/** How many lines of each list the tooltip shows before saying how much it
+ * is leaving out. A glance is what the tooltip is for; the whole of it is
+ * a click away. */
+const TIP_ROWS = 3
+
+/**
+ * The two lists a band's tooltip shows, each added up and largest first.
+ *
+ * Both repeat before this: one deposit can be traced for several downstream
+ * payments, and a rolled-up band strings its members' lists together, so
+ * without adding up, the same address or transaction appears several times,
+ * each with a fraction of what it really carried. Mints share a key here as
+ * they do in the colouring, being one story wherever they sit.
+ */
+function summarise(link: LayoutLink, kindOf: KindOf) {
+  const byTx = new Map<string, Deposit>()
   for (const detail of link.details) {
     const seen = byTx.get(detail.via_tx)
     byTx.set(detail.via_tx, {
@@ -260,20 +319,47 @@ function LinkTip({
     })
   }
 
-  // One line per origin, for the same reason. A rolled-up band strings its
-  // members' lists together, and one origin can feed several of them, so
-  // without this the same address appears once per member, each time with
-  // a fraction of what it really contributed. Mints share a key here as
-  // they do in the colouring, being one story wherever they sit.
   const byOrigin = new Map<string, number>()
   for (const origin of link.origins) {
     const key = originKey(origin.origin, kindOf)
     byOrigin.set(key, (byOrigin.get(key) ?? 0) + origin.amount)
   }
 
-  // Largest first, so the lines worth reading are the ones at the top.
-  const origins = [...byOrigin].sort((a, b) => b[1] - a[1])
-  const deposits = [...byTx].sort((a, b) => b[1].amount - a[1].amount)
+  return {
+    origins: [...byOrigin].sort((a, b) => b[1] - a[1]),
+    deposits: [...byTx].sort((a, b) => b[1].amount - a[1].amount),
+  }
+}
+
+const originName = (key: string, addressOf: AddressOf): string =>
+  key === 'mint' ? '⛏ mint' : addressOf(key)
+
+/** The address at one end of a band. The layout replaces the ids it was
+ * given with the node objects themselves. */
+const endAddress = (end: LayoutLink['source']): string =>
+  typeof end === 'object' ? (end as LayoutNode).address : String(end)
+
+function LinkTip({
+  link,
+  kindOf,
+  addressOf,
+  onExpand,
+}: {
+  link: LayoutLink
+  kindOf: KindOf
+  addressOf: AddressOf
+  onExpand: () => void
+}) {
+  const { origins, deposits } = summarise(link, kindOf)
+  const value = link.value ?? 1
+  const share = (amount: number) => `${((amount / value) * 100).toFixed(1)}%`
+
+  // What is left out is worth a line of its own: how many, and how much
+  // they come to. Most of the time that total answers the question without
+  // anyone having to open anything.
+  const hiddenOrigins = origins.slice(TIP_ROWS)
+  const hiddenDeposits = deposits.slice(TIP_ROWS)
+  const sum = (amounts: number[]) => amounts.reduce((a, b) => a + b, 0)
 
   return (
     <>
@@ -281,22 +367,100 @@ function LinkTip({
       {link.stop !== null && <span className="dim"> · {link.stop}</span>}
       <div className="dim">event {shortId(link.event_id)}</div>
 
-      <div className="tip-heading">from</div>
-      {origins.map(([key, amount]) => (
+      <div className="tip-heading">from ({origins.length})</div>
+      {origins.slice(0, TIP_ROWS).map(([key, amount]) => (
         <div key={key}>
           {key === 'mint' ? '⛏ mint' : shortId(addressOf(key))}{' '}
           <span className="dim">
-            {((amount / (link.value ?? 1)) * 100).toFixed(1)}% · {btc(amount)}
+            {share(amount)} · {btc(amount)}
           </span>
         </div>
       ))}
+      {hiddenOrigins.length > 0 && (
+        <button type="button" className="tip-more" onClick={onExpand}>
+          + {hiddenOrigins.length} more ·{' '}
+          {share(sum(hiddenOrigins.map(([, amount]) => amount)))} ·{' '}
+          {btc(sum(hiddenOrigins.map(([, amount]) => amount)))}
+        </button>
+      )}
 
-      <div className="tip-heading">deposits</div>
-      {deposits.map(([via_tx, detail]) => (
+      <div className="tip-heading">deposits ({deposits.length})</div>
+      {deposits.slice(0, TIP_ROWS).map(([via_tx, detail]) => (
         <div key={via_tx} className="dim">
           {utc(detail.block_timestamp)} · {btc(detail.amount)} · {shortId(via_tx)}
         </div>
       ))}
+      {hiddenDeposits.length > 0 && (
+        <button type="button" className="tip-more" onClick={onExpand}>
+          + {hiddenDeposits.length} more ·{' '}
+          {btc(sum(hiddenDeposits.map(([, detail]) => detail.amount)))}
+        </button>
+      )}
+    </>
+  )
+}
+
+/** Everything the tooltip abbreviates: both lists whole, each scrolling on
+ * its own so a long one cannot bury the other, and nothing shortened. */
+function LinkDetails({
+  link,
+  kindOf,
+  addressOf,
+}: {
+  link: LayoutLink
+  kindOf: KindOf
+  addressOf: AddressOf
+}) {
+  const { origins, deposits } = summarise(link, kindOf)
+  const value = link.value ?? 1
+
+  return (
+    <>
+      <h2>{btc(link.value ?? 0)}</h2>
+      <dl className="detail-head">
+        <dt>from</dt>
+        <dd>{endAddress(link.source)}</dd>
+        <dt>to</dt>
+        <dd>{endAddress(link.target)}</dd>
+        <dt>event</dt>
+        <dd>{link.event_id}</dd>
+        {link.stop !== null && (
+          <>
+            <dt>stopped</dt>
+            <dd>{link.stop}</dd>
+          </>
+        )}
+      </dl>
+
+      <div className="detail-lists">
+        <section>
+          <h3>from ({origins.length})</h3>
+          <ul>
+            {origins.map(([key, amount]) => (
+              <li key={key}>
+                <span className="id">{originName(key, addressOf)}</span>
+                <span className="dim">
+                  {((amount / value) * 100).toFixed(1)}% · {btc(amount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section>
+          <h3>deposits ({deposits.length})</h3>
+          <ul>
+            {deposits.map(([via_tx, detail]) => (
+              <li key={via_tx}>
+                <span className="id">{via_tx}</span>
+                <span className="dim">
+                  {utc(detail.block_timestamp)} · {btc(detail.amount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
     </>
   )
 }
