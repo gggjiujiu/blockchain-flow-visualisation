@@ -141,6 +141,37 @@ button[type='submit'] {
   gap: 0.4rem;
 }
 
+/* The heading above the legend, with the way into the whole account of
+   the query's origins on the far side. */
+.origins {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 0.35rem;
+}
+
+.origins .status {
+  margin-right: auto;
+}
+
+.origins-open {
+  font: inherit;
+  font-size: 0.8rem;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.detail > .dim {
+  opacity: 0.7;
+  font-size: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
 .swatch {
   width: 12px;
   height: 12px;
@@ -335,6 +366,14 @@ button[type='submit'] {
 .detail-lists .id {
   font-family: var(--mono);
   overflow-wrap: anywhere;
+}
+
+/* The list rows are flex containers, but a swatch inside one of their
+   cells is not, so it needs a box of its own to be given a size. */
+.detail-lists .id .swatch {
+  display: inline-block;
+  margin-right: 0.4rem;
+  vertical-align: middle;
 }
 
 .detail-lists .dim {

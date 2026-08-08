@@ -6,7 +6,8 @@ import {
   type SankeyNode,
 } from 'd3-sankey'
 import { isOthers } from './aggregate'
-import { addressLookup, blend, buildPalette, kindLookup, originKey } from './colour'
+import { addressLookup, blend, kindLookup, type Palette } from './colour'
+import { originKey } from './origins'
 import { btc, shortAddress, shortId, utc } from '../format'
 import type { Link, Node } from '../types'
 
@@ -35,11 +36,14 @@ interface Props {
    * to measure. */
   nodes: Node[]
   links: Link[]
+  /** Which colour belongs to which origin. Worked out by the caller, which
+   * also has the legend that explains it, so the two cannot disagree. */
+  palette: Palette
   /** Called when a rolled-up band is clicked, to open what it stands for. */
   onOpenBundle: (groupKey: string) => void
 }
 
-export default function Sankey({ nodes, links, onOpenBundle }: Props) {
+export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
   const [hovered, setHovered] = useState<LayoutNode | LayoutLink | null>(null)
   // Bands of one event are never merged, so a chain reads as several
   // separate bands. Lighting the whole event at once is what puts them
@@ -56,7 +60,6 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
   const layout = useMemo(() => {
     const kindOf = kindLookup(nodes)
     const addressOf = addressLookup(nodes)
-    const palette = buildPalette(links, kindOf)
 
     const maxHop = Math.max(...nodes.map((node) => node.hop))
 
@@ -94,10 +97,10 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
       links: links.map((link) => ({ ...link })),
     })
 
-    return { ...graph, palette, kindOf, addressOf, width, height }
+    return { ...graph, kindOf, addressOf, width, height }
   }, [nodes, links])
 
-  const { palette, kindOf, addressOf } = layout
+  const { kindOf, addressOf } = layout
   const path = sankeyLinkHorizontal<Node, Link>()
   // Hover to follow a chain, click to keep it lit.
   const lit =
@@ -165,15 +168,6 @@ export default function Sankey({ nodes, links, onOpenBundle }: Props) {
 
   return (
     <div className="chart">
-      <ul className="legend">
-        {palette.ranked.map(([key, total]) => (
-          <li key={key}>
-            <span className="swatch" style={{ background: palette.colours.get(key) }} />
-            {key === 'mint' ? '⛏ mint' : shortId(addressOf(key))} · {btc(total)}
-          </li>
-        ))}
-      </ul>
-
       <svg width={layout.width} height={layout.height} onMouseMove={moveTip}>
         <g>
           {layout.links.map((link, index) => (

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import './App.css'
 import Sankey from './sankey/Sankey'
 import { aggregate } from './sankey/aggregate'
+import OriginsPanel from './sankey/OriginsPanel'
+import { addressLookup, buildPalette, kindLookup } from './sankey/colour'
 import { shortAddress } from './format'
 import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
 
@@ -36,6 +38,12 @@ function searchFromParams(params: QueryParams): URLSearchParams {
   return search
 }
 
+// Nothing here sorts what comes back. The answer arrives in a settled
+// order, which matters because the drawing reads that order when it
+// decides which node sits above which, and the roll-up reads it when it
+// has to choose between bands of equal size. Keeping the rule in one
+// place, at the end that defines what a band is, is what stops the two
+// ends from drifting apart.
 async function fetchQuery(params: QueryParams): Promise<QueryResult> {
   const response = await fetch(`/api/query?${searchFromParams(params)}`)
   const body = await response.json()
@@ -51,9 +59,11 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   // How many bands one node shows within one event on one side before the
-  // rest are rolled into a single bundle, and which of those bundles the
-  // reader has opened. What to show is decided here and the picture is
-  // handed the result, so the counts below can say what is on screen.
+  // rest are rolled into a single bundle. What to show is decided here and
+  // the picture is handed the result, so the counts below can say what is
+  // on screen. The number belongs to the reader and outlives a query; the
+  // bundles opened under it belong to one picture drawn one way, so both a
+  // new query and a new number clear them.
   const [limit, setLimit] = useState(10)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   // Counts queries rather than naming them, so that running the same one
@@ -101,6 +111,18 @@ export default function App() {
   const shown = useMemo(
     () => (result === null ? null : aggregate(result.nodes, result.links, limit, expanded)),
     [result, limit, expanded],
+  )
+
+  // Built from the answer rather than from what is drawn, so an address
+  // keeps its colour however the roll-up is set. Which of them the legend
+  // then lists is a separate question, answered where the legend is.
+  const palette = useMemo(
+    () => (result === null ? null : buildPalette(result.links, kindLookup(result.nodes))),
+    [result],
+  )
+  const addressOf = useMemo(
+    () => (result === null ? null : addressLookup(result.nodes)),
+    [result],
   )
 
   const toggleBundle = (groupKey: string) => {
@@ -214,7 +236,16 @@ export default function App() {
                     type="number"
                     min="1"
                     value={limit}
-                    onChange={(e) => setLimit(Math.max(1, Number(e.target.value)))}
+                    // A new number is a new picture, opened bundles and
+                    // all: they were exceptions to the old one, and
+                    // carrying them over would mean coming back to a
+                    // number and finding something other than what it
+                    // draws. The bundles they opened return to the chart,
+                    // so nothing is lost but the clicks.
+                    onChange={(e) => {
+                      setLimit(Math.max(1, Number(e.target.value)))
+                      setExpanded(new Set())
+                    }}
                   />
                 </label>
               </div>
@@ -252,12 +283,18 @@ export default function App() {
                   it dims every band as not-the-chosen-one. Clearing that
                   one field by hand would work today and break again the
                   day the chart remembers something else. */}
-              <Sankey
-                key={runId}
-                nodes={shown.nodes}
-                links={shown.links}
-                onOpenBundle={toggleBundle}
-              />
+              {palette !== null && addressOf !== null && (
+                <>
+                  <OriginsPanel palette={palette} addressOf={addressOf} />
+                  <Sankey
+                    key={runId}
+                    nodes={shown.nodes}
+                    links={shown.links}
+                    palette={palette}
+                    onOpenBundle={toggleBundle}
+                  />
+                </>
+              )}
             </>
           )}
         </section>

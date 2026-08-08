@@ -1,0 +1,66 @@
+// Where the money in the picture started, and how big each of those
+// starting points is. The colouring and the origins panel both ask this,
+// and they have to agree, so the rule for counting lives here once.
+
+import type { Link } from '../types'
+
+type KindOf = (nodeId: string) => string
+
+// All mints are the same story, new money, so they share one key however
+// many hops out they sit.
+export const originKey = (originId: string, kindOf: KindOf): string =>
+  kindOf(originId) === 'mint' ? 'mint' : originId
+
+/**
+ * How much each origin put into these bands, largest first.
+ *
+ * Counted where money enters the picture, on the bands leaving an origin,
+ * which is the only place origin and payer are the same node. Counting
+ * every band instead would count the same satoshi again at each hop it
+ * travels, and rank long chains above big ones.
+ */
+export function originTotals(links: Link[], kindOf: KindOf): [string, number][] {
+  const totals = new Map<string, number>()
+  for (const link of links) {
+    for (const origin of link.origins) {
+      if (origin.origin !== link.source) continue
+      const key = originKey(origin.origin, kindOf)
+      totals.set(key, (totals.get(key) ?? 0) + origin.amount)
+    }
+  }
+  return [...totals].sort((a, b) => b[1] - a[1])
+}
+
+/** One order of magnitude of origin size: every origin whose amount has
+ * the same power of ten, counted and added up. */
+export interface SizeBand {
+  /** The power of ten the band starts at, in BTC. 0 is 1 to 10 BTC. */
+  exponent: number
+  count: number
+  total: number
+}
+
+const SATOSHI = 1e8
+
+/**
+ * Origins grouped by order of magnitude, largest band first, with empty
+ * bands left out.
+ *
+ * Equal-width groups would be useless here: a real query spans eight
+ * orders of magnitude, from thousands of BTC down to dust, so ten equal
+ * slices would put everything but the largest few in the first one.
+ */
+export function bySize(totals: [string, number][]): SizeBand[] {
+  const bands = new Map<number, SizeBand>()
+  for (const [, amount] of totals) {
+    if (amount <= 0) continue
+    const exponent = Math.floor(Math.log10(amount / SATOSHI))
+    const band = bands.get(exponent) ?? { exponent, count: 0, total: 0 }
+    bands.set(exponent, {
+      exponent,
+      count: band.count + 1,
+      total: band.total + amount,
+    })
+  }
+  return [...bands.values()].sort((a, b) => b.exponent - a.exponent)
+}

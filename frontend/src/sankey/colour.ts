@@ -2,6 +2,7 @@
 // origins, so one story keeps one colour all the way across the picture.
 
 import { lab } from 'd3-color'
+import { originKey, originTotals } from './origins'
 import type { Link, Node } from '../types'
 
 // The first six are the prototype's, picked to stay apart once blended.
@@ -21,14 +22,16 @@ const SERIES = [
   '#d16fd6', // orchid
   '#4a7a3f', // moss
 ]
-const MAX_COLOURED_ORIGINS = SERIES.length
-const OTHER = '#8a8a85'
+export const MAX_COLOURED_ORIGINS = SERIES.length
+export const OTHER = '#8a8a85'
 
 export interface Palette {
   /** Origin key to colour. */
   colours: Map<string, string>
-  /** Origins by size, largest first, for the legend. */
+  /** Every origin of the query, largest first. */
   ranked: [string, number][]
+  /** What the whole query's origins add up to. */
+  total: number
 }
 
 type KindOf = (nodeId: string) => string
@@ -43,36 +46,30 @@ export const addressLookup = (nodes: Node[]) => {
   return (id: string) => addresses.get(id) ?? id
 }
 
-// All mints are the same story, new money, so they share one colour
-// however many hops out they sit.
-export const originKey = (originId: string, kindOf: KindOf): string =>
-  kindOf(originId) === 'mint' ? 'mint' : originId
-
 /**
- * Slots are handed out to the largest origins first and never cycled, so
- * an origin keeps its colour as the picture changes.
+ * Slots are handed out to the largest origins first and never cycled.
  *
- * Size is counted where money enters the picture, on the bands leaving an
- * origin, which is the only place origin and payer are the same node.
- * Counting every band instead would count the same satoshi again at each
- * hop it travels, and rank long chains above big ones.
+ * Built from the whole answer, not from what is currently drawn, so that
+ * an address keeps one colour for as long as the query does. Ranking only
+ * the drawn bands would shuffle the order every time bands were rolled up,
+ * and an address would change colour because other addresses left, which
+ * is no reason at all.
+ *
+ * Past the end of the palette everyone shares one grey. That is why a
+ * legend can say nothing about them one by one, and why they are worth a
+ * page of their own.
  */
 export function buildPalette(links: Link[], kindOf: KindOf): Palette {
-  const totals = new Map<string, number>()
-  for (const link of links) {
-    for (const origin of link.origins) {
-      if (origin.origin !== link.source) continue
-      const key = originKey(origin.origin, kindOf)
-      totals.set(key, (totals.get(key) ?? 0) + origin.amount)
-    }
-  }
-
-  const ranked = [...totals].sort((a, b) => b[1] - a[1])
+  const ranked = originTotals(links, kindOf)
   const colours = new Map<string, string>()
   ranked.forEach(([key], index) => {
     colours.set(key, index < MAX_COLOURED_ORIGINS ? SERIES[index] : OTHER)
   })
-  return { colours, ranked }
+  return {
+    colours,
+    ranked,
+    total: ranked.reduce((sum, [, amount]) => sum + amount, 0),
+  }
 }
 
 /**
