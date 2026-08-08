@@ -1,11 +1,24 @@
 /* Plain and unfinished on purpose: this step is about the pipe from form
    to backend and back, not about how it looks. */
 
+/* The chart is allowed more room than the words are, so the width lives on
+   the parts rather than on the page. Prose past a certain width is harder
+   to read; a Sankey past that width is easier. */
 main {
-  max-width: 60rem;
+  /* Told to fill its parent before being capped. Inside a flex column an
+     auto side margin stops an item being stretched, leaving it as wide as
+     its contents, which would tie the chart to the width of the text. */
+  width: 100%;
+  box-sizing: border-box;
+  max-width: 87.5rem;
   margin: 0 auto;
   padding: 1.5rem;
   text-align: left;
+}
+
+main > *:not(section),
+section > *:not(.chart) {
+  max-width: 60rem;
 }
 
 h1 {
@@ -83,8 +96,10 @@ button[type='submit'] {
   }
 }
 
+/* The picture is drawn to whatever width this ends up being, so it never
+   needs to scroll sideways. */
 .chart {
-  overflow-x: auto;
+  width: 100%;
 }
 
 .controls {
@@ -210,15 +225,11 @@ button[type='submit'] {
 
 .tip {
   position: fixed;
-  /* Out of the way until it is shown, so it never swallows a click meant
-     for a band underneath it. */
+  /* Never in the way: it reports and nothing more, so it must not swallow
+     a click or a hover meant for whatever it is covering. */
   pointer-events: none;
   opacity: 0;
   max-width: 340px;
-  /* Long enough to be worth scrolling, short enough to leave the picture
-     visible around it. */
-  max-height: 60vh;
-  overflow-y: auto;
   padding: 0.5rem 0.65rem;
   border-radius: 6px;
   background: var(--tip-bg);
@@ -232,8 +243,6 @@ button[type='submit'] {
 
 .tip.visible {
   opacity: 1;
-  /* Reachable once shown, which is what lets a long one be scrolled. */
-  pointer-events: auto;
 }
 
 .tip .dim {
@@ -245,25 +254,42 @@ button[type='submit'] {
   font-weight: 600;
 }
 
-/* A line of the tooltip that happens to be clickable, so it is styled as
-   the text it sits among rather than as a button. */
+/* What the tooltip is leaving out. It only reports; the whole of it is on
+   the band's own menu. */
 .tip-more {
-  display: block;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  padding: 0;
   margin-top: 0.15rem;
-  text-align: left;
   opacity: 0.7;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+}
+
+/* Where a right-click on a band lands. Placed against the viewport, since
+   that is what the click coordinates are measured against. */
+.menu {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 9rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.menu button {
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
   cursor: pointer;
 }
 
-.tip-more:hover {
-  opacity: 1;
+.menu button:hover {
+  background: var(--code-bg);
 }
 
 /* --- the details window --- */

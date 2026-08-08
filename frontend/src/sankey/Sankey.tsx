@@ -5,7 +5,7 @@ import {
   type SankeyLink,
   type SankeyNode,
 } from 'd3-sankey'
-import { isOthers } from './aggregate'
+import { isOthers, type OthersLink } from './aggregate'
 import { addressLookup, blend, kindLookup, type Palette } from './colour'
 import { originKey } from './origins'
 import { btc, shortAddress, shortId, utc } from '../format'
@@ -20,11 +20,9 @@ const NODE_PADDING = 16
 // The top margin also leaves room for the seed's label, which sits above
 // its node rather than beside it.
 const MARGIN = { top: 24, right: 250, bottom: 10, left: 250 }
-const MAX_WIDTH = 1400
-// How long the tooltip stays after the pointer leaves a band. It is a
-// deliberate move to go and read one, and it only ever lingers over empty
-// space: arriving on another band replaces it at once.
-const TIP_LINGER_MS = 1000
+// Enough to lay a picture out on before the first measurement arrives. The
+// real width comes from the element itself a moment later.
+const FALLBACK_WIDTH = 900
 
 type LayoutNode = SankeyNode<Node, Link>
 type LayoutLink = SankeyLink<Node, Link>
@@ -54,8 +52,43 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
   const [detail, setDetail] = useState<LayoutLink | null>(null)
   const tipRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const hideTimer = useRef<number | null>(null)
-  const following = useRef(true)
+  const chartRef = useRef<HTMLDivElement>(null)
+  // The band a right-click landed on, and where on the page it happened.
+  // What can be done to a band does not fit on a tooltip that vanishes as
+  // soon as it is approached, so it lives behind a menu instead.
+  const [menu, setMenu] = useState<{ link: LayoutLink; x: number; y: number } | null>(null)
+  // Measured from the element rather than taken from the window, so the
+  // picture fills whatever room it is actually given and follows it when
+  // that room changes. Reading the window instead left the drawing at the
+  // size the page happened to be when it was last laid out.
+  const [width, setWidth] = useState(FALLBACK_WIDTH)
+
+  useEffect(() => {
+    const chart = chartRef.current
+    if (chart === null) return
+    const observer = new ResizeObserver(([entry]) => {
+      setWidth(Math.round(entry.contentRect.width))
+    })
+    observer.observe(chart)
+    return () => observer.disconnect()
+  }, [])
+
+  // Any click that is not on the menu dismisses it, as does Esc. Listening
+  // on the window rather than on a backdrop of our own keeps the picture
+  // underneath live, so the next right-click lands on the band it is over.
+  useEffect(() => {
+    if (menu === null) return
+    const dismiss = () => setMenu(null)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenu(null)
+    }
+    window.addEventListener('pointerdown', dismiss)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', dismiss)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu])
 
   const layout = useMemo(() => {
     const kindOf = kindLookup(nodes)
@@ -74,7 +107,6 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
     const fullest = Math.max(...perHop.values())
 
     const height = fullest * (NODE_PADDING + 20) + MARGIN.top + MARGIN.bottom
-    const width = Math.min(window.innerWidth - 48, MAX_WIDTH)
 
     // Hop decides the column: the seed (hop 0) in the middle, each hop
     // upstream one column to its left and each hop downstream one to its
@@ -97,40 +129,14 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
       links: links.map((link) => ({ ...link })),
     })
 
-    return { ...graph, kindOf, addressOf, width, height }
-  }, [nodes, links])
+    return { ...graph, kindOf, addressOf, height }
+  }, [nodes, links, width])
 
   const { kindOf, addressOf } = layout
   const path = sankeyLinkHorizontal<Node, Link>()
   // Hover to follow a chain, click to keep it lit.
   const lit =
     hovered !== null && 'event_id' in hovered ? hovered.event_id : pinned
-
-  // A long tooltip is worth reading, and reading it means reaching it with
-  // the pointer. Leaving a band therefore does not put the tooltip away at
-  // once: the pause is long enough to cross the gap, and arriving on the
-  // tooltip cancels it. Landing on another band cancels it too, so moving
-  // along a chain still feels immediate.
-  const cancelHide = () => {
-    if (hideTimer.current !== null) {
-      clearTimeout(hideTimer.current)
-      hideTimer.current = null
-    }
-  }
-  const show = (what: LayoutNode | LayoutLink) => {
-    cancelHide()
-    following.current = true
-    setHovered(what)
-  }
-  const hideSoon = () => {
-    cancelHide()
-    // Stops where it is. While it still follows the pointer it sits a fixed
-    // distance ahead, so moving towards it only pushes it along and it can
-    // never be caught.
-    following.current = false
-    hideTimer.current = window.setTimeout(() => setHovered(null), TIP_LINGER_MS)
-  }
-  useEffect(() => cancelHide, [])
 
   // Opened as a modal so the browser handles Esc and the backdrop, which
   // saves writing focus handling of our own.
@@ -141,12 +147,11 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
     if (detail === null && dialog.open) dialog.close()
   }, [detail])
 
-  // The tooltip goes away as the window opens: two panels of the same
-  // thing, one of them following the pointer, is a mess.
-  const openDetail = () => {
-    if (hovered === null || !('event_id' in hovered)) return
-    cancelHide()
-    setDetail(hovered)
+  // The tooltip goes away as the window opens: two accounts of the same
+  // band, one of them chasing the pointer, is a mess.
+  const openDetail = (link: LayoutLink) => {
+    setMenu(null)
+    setDetail(link)
     setHovered(null)
   }
 
@@ -154,7 +159,7 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
   // the picture; only which band is hovered is React's business.
   const moveTip = (event: React.MouseEvent) => {
     const tip = tipRef.current
-    if (tip === null || !following.current) return
+    if (tip === null) return
     // Flipped to the other side of the pointer rather than squeezed against
     // the edge, so a tooltip near the bottom of the window stays whole and
     // stays out from under the pointer.
@@ -167,8 +172,8 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
   }
 
   return (
-    <div className="chart">
-      <svg width={layout.width} height={layout.height} onMouseMove={moveTip}>
+    <div className="chart" ref={chartRef}>
+      <svg width={width} height={layout.height} onMouseMove={moveTip}>
         <g>
           {layout.links.map((link, index) => (
             <path
@@ -185,14 +190,16 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
                   ? Math.max(3, link.width ?? 1)
                   : Math.max(1, link.width ?? 1)
               }
-              onMouseEnter={() => show(link)}
-              onMouseLeave={hideSoon}
-              // A bundle opens on click; an ordinary band pins its chain.
-              onClick={() =>
-                isOthers(link)
-                  ? onOpenBundle(link.groupKey)
-                  : setPinned(pinned === link.event_id ? null : link.event_id)
-              }
+              onMouseEnter={() => setHovered(link)}
+              onMouseLeave={() => setHovered(null)}
+              // Click keeps a chain lit. Everything else a band can do is
+              // on the menu, where there is room to name it.
+              onClick={() => setPinned(pinned === link.event_id ? null : link.event_id)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                setHovered(null)
+                setMenu({ link, x: event.clientX, y: event.clientY })
+              }}
             />
           ))}
         </g>
@@ -207,8 +214,8 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
                 height={Math.max(1, (node.y1 ?? 0) - (node.y0 ?? 0))}
                 className={node.kind}
                 fill={node.kind === 'mint' ? palette.colours.get('mint') : undefined}
-                onMouseEnter={() => show(node)}
-                onMouseLeave={hideSoon}
+                onMouseEnter={() => setHovered(node)}
+                onMouseLeave={() => setHovered(null)}
               />
               {/* Labels point away from the picture so nothing overlaps the
                   bands. The seed has bands on both sides, so its label goes
@@ -232,24 +239,39 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
         </g>
       </svg>
 
-      <div
-        ref={tipRef}
-        className={`tip${hovered === null ? '' : ' visible'}`}
-        onMouseEnter={cancelHide}
-        onMouseLeave={() => setHovered(null)}
-      >
+      <div ref={tipRef} className={`tip${hovered === null ? '' : ' visible'}`}>
         {hovered !== null &&
           ('event_id' in hovered ? (
-            <LinkTip
-              link={hovered}
-              kindOf={kindOf}
-              addressOf={addressOf}
-              onExpand={openDetail}
-            />
+            <LinkTip link={hovered} kindOf={kindOf} addressOf={addressOf} />
           ) : (
             <NodeTip node={hovered} />
           ))}
       </div>
+
+      {menu !== null && (
+        <div
+          className="menu"
+          style={{ left: menu.x, top: menu.y }}
+          // The window listener that closes the menu fires on the way down,
+          // so a click on the menu itself has to be kept from reaching it.
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button type="button" onClick={() => openDetail(menu.link)}>
+            Show details
+          </button>
+          {isOthers(menu.link) && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenBundle((menu.link as OthersLink).groupKey)
+                setMenu(null)
+              }}
+            >
+              Expand
+            </button>
+          )}
+        </div>
+      )}
 
       <dialog
         ref={dialogRef}
@@ -337,20 +359,18 @@ function LinkTip({
   link,
   kindOf,
   addressOf,
-  onExpand,
 }: {
   link: LayoutLink
   kindOf: KindOf
   addressOf: AddressOf
-  onExpand: () => void
 }) {
   const { origins, deposits } = summarise(link, kindOf)
   const value = link.value ?? 1
   const share = (amount: number) => `${((amount / value) * 100).toFixed(1)}%`
 
   // What is left out is worth a line of its own: how many, and how much
-  // they come to. Most of the time that total answers the question without
-  // anyone having to open anything.
+  // they come to. Most of the time that total answers the question, and
+  // when it does not the whole list is a right-click away.
   const hiddenOrigins = origins.slice(TIP_ROWS)
   const hiddenDeposits = deposits.slice(TIP_ROWS)
   const sum = (amounts: number[]) => amounts.reduce((a, b) => a + b, 0)
@@ -371,11 +391,11 @@ function LinkTip({
         </div>
       ))}
       {hiddenOrigins.length > 0 && (
-        <button type="button" className="tip-more" onClick={onExpand}>
+        <div className="tip-more">
           + {hiddenOrigins.length} more ·{' '}
           {share(sum(hiddenOrigins.map(([, amount]) => amount)))} ·{' '}
           {btc(sum(hiddenOrigins.map(([, amount]) => amount)))}
-        </button>
+        </div>
       )}
 
       <div className="tip-heading">deposits ({deposits.length})</div>
@@ -385,10 +405,10 @@ function LinkTip({
         </div>
       ))}
       {hiddenDeposits.length > 0 && (
-        <button type="button" className="tip-more" onClick={onExpand}>
+        <div className="tip-more">
           + {hiddenDeposits.length} more ·{' '}
           {btc(sum(hiddenDeposits.map(([, detail]) => detail.amount)))}
-        </button>
+        </div>
       )}
     </>
   )
