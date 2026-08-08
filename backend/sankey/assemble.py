@@ -70,7 +70,8 @@ def assemble(edges: list[Edge]) -> GraphData:
     edge's origins. It runs from the furthest hop inwards, since an
     address's own funding must be known before what it passes on can be.
 
-    Node and link order carries no meaning; a Sankey lays itself out."""
+    Everything comes back sorted, so the same query is drawn the same way
+    twice and two runs can be compared."""
     received: dict[tuple[str, int, str], dict[str, Fraction]] = {}
     origins: list[dict[str, Fraction]] = [{} for _ in edges]
     grouped: dict[tuple[str, str, str, str | None], list[int]] = {}
@@ -105,15 +106,23 @@ def assemble(edges: list[Edge]) -> GraphData:
             event_id=event_id,
             hop=edges[members[0]].hop,
             stop=stop,
-            details=[
-                LinkDetail(edges[i].via_tx, float(edges[i].amount), edges[i].block_timestamp)
-                for i in members
-            ],
+            details=sorted(
+                (
+                    LinkDetail(edges[i].via_tx, float(edges[i].amount), edges[i].block_timestamp)
+                    for i in members
+                ),
+                key=lambda detail: (-detail.amount, detail.via_tx),
+            ),
             origins=_merge_origins(origins[i] for i in members),
         )
         for (event_id, source, target, stop), members in grouped.items()
     ]
-    return GraphData(nodes=list(seen.values()), links=links)
+
+    links.sort(key=lambda link: (-link.value, link.source, link.target,
+                                 link.event_id, link.stop or ""))
+    # Furthest hop first, the order of the columns from the left.
+    nodes = sorted(seen.values(), key=lambda node: (-node.hop, node.id))
+    return GraphData(nodes=nodes, links=links)
 
 
 def origin_share(
