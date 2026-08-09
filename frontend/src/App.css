@@ -60,14 +60,13 @@
   background: var(--code-bg);
 }
 
-/* The picture's room. It scrolls for now: a graph is as tall as its
-   fullest column needs, which can be many screens, and until it can be
-   panned instead there has to be some way to reach the rest of it. */
+/* The picture's room. Nothing scrolls here: the drawing is reached by
+   moving and zooming the canvas, which is the only way that works when it
+   is many screens tall. */
 .stage {
   flex: 1;
   min-width: 0;
-  overflow: auto;
-  padding: 1.25rem;
+  overflow: hidden;
 }
 
 h1 {
@@ -141,10 +140,41 @@ button[type='submit'] {
   }
 }
 
-/* The picture is drawn to whatever width this ends up being, so it never
-   needs to scroll sideways. */
+/* The window onto the drawing, filling the room it is given. */
 .chart {
+  position: relative;
   width: 100%;
+  height: 100%;
+}
+
+.chart svg {
+  display: block;
+  cursor: grab;
+}
+
+.chart svg:active {
+  cursor: grabbing;
+}
+
+/* Over the canvas rather than beside it, since it belongs to the picture
+   and the picture has all the room. */
+.fit {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 1;
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+  cursor: pointer;
+}
+
+.fit:hover {
+  background: var(--code-bg);
 }
 
 /* A control in the side panel, its label above it rather than beside. */

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   sankey,
   sankeyLinkHorizontal,
   type SankeyLink,
   type SankeyNode,
 } from 'd3-sankey'
+import { select } from 'd3-selection'
+import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom'
 import { isOthers, type OthersLink } from './aggregate'
 import { addressLookup, blend, kindLookup, type Palette } from './colour'
 import { originKey } from './origins'
@@ -16,13 +18,37 @@ import type { Link, Node } from '../types'
 // job below, so the two never argue over the same elements.
 
 const NODE_WIDTH = 14
-const NODE_PADDING = 16
+// A row of the picture is one node's own height plus the gap below it.
+// The first is what the layout has to share out among the bands, so it
+// sets how thick they can be; the second is what keeps neighbours apart.
+// Raising the gap does not thin the bands, since the height grows to keep
+// each node its share; it only spreads them out and makes the drawing
+// taller.
+const NODE_SPACE = 20
+const NODE_PADDING = 24
 // The top margin also leaves room for the seed's label, which sits above
 // its node rather than beside it.
 const MARGIN = { top: 24, right: 250, bottom: 10, left: 250 }
-// Enough to lay a picture out on before the first measurement arrives. The
-// real width comes from the element itself a moment later.
-const FALLBACK_WIDTH = 900
+// The least distance between one hop's column and the next, and how much
+// of the picture's height a gap grows to when the picture is tall.
+//
+// A band is drawn as thick as the money it carries, so in a tall picture
+// a large one is hundreds of units thick. Crossing a gap shorter than
+// that, it is not read as a band going anywhere: it is a block sitting
+// between two columns. Widening the gap with the height keeps a band
+// longer than it is thick, which is what makes it look like a flow. Short
+// pictures never reach the minimum and are laid out as they always were.
+const MIN_COLUMN_GAP = 260
+const COLUMN_GAP_OF_HEIGHT = 0.5
+// Enough to work with before the first measurement of the canvas arrives.
+const FALLBACK_VIEWPORT = { width: 900, height: 600 }
+// Zoomed out past this, labels are a smear rather than words, so they are
+// left out until there is room for them again.
+const LABEL_SCALE = 0.4
+const ZOOM_RANGE: [number, number] = [0.01, 8]
+// A margin of the canvas left clear when fitting, so nothing sits against
+// the edge.
+const FIT_PADDING = 24
 
 type LayoutNode = SankeyNode<Node, Link>
 type LayoutLink = SankeyLink<Node, Link>
@@ -53,21 +79,27 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
   const tipRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const chartRef = useRef<HTMLDivElement>(null)
+  const svgRef = useRef<SVGSVGElement>(null)
   // The band a right-click landed on, and where on the page it happened.
   // What can be done to a band does not fit on a tooltip that vanishes as
   // soon as it is approached, so it lives behind a menu instead.
   const [menu, setMenu] = useState<{ link: LayoutLink; x: number; y: number } | null>(null)
-  // Measured from the element rather than taken from the window, so the
-  // picture fills whatever room it is actually given and follows it when
-  // that room changes. Reading the window instead left the drawing at the
-  // size the page happened to be when it was last laid out.
-  const [width, setWidth] = useState(FALLBACK_WIDTH)
+  // How much of the canvas there is to look through. The drawing has a
+  // size of its own and does not care about this; only how much of it can
+  // be seen at once depends on it.
+  const [viewport, setViewport] = useState(FALLBACK_VIEWPORT)
+  // Where the drawing currently sits under that window, and how far in.
+  const [view, setView] = useState<ZoomTransform>(zoomIdentity)
+  const zoomer = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null)
 
   useEffect(() => {
     const chart = chartRef.current
     if (chart === null) return
     const observer = new ResizeObserver(([entry]) => {
-      setWidth(Math.round(entry.contentRect.width))
+      setViewport({
+        width: Math.round(entry.contentRect.width),
+        height: Math.round(entry.contentRect.height),
+      })
     })
     observer.observe(chart)
     return () => observer.disconnect()
@@ -94,7 +126,9 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
     const kindOf = kindLookup(nodes)
     const addressOf = addressLookup(nodes)
 
-    const maxHop = Math.max(...nodes.map((node) => node.hop))
+    const hops = nodes.map((node) => node.hop)
+    const maxHop = Math.max(...hops)
+    const columns = maxHop - Math.min(...hops) + 1
 
     // Nodes are spread across one column per hop, so the picture only has
     // to be as tall as its fullest column. Counting every node instead
@@ -106,7 +140,15 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
     }
     const fullest = Math.max(...perHop.values())
 
-    const height = fullest * (NODE_PADDING + 20) + MARGIN.top + MARGIN.bottom
+    // Both sizes come from the graph, never from the window, and neither
+    // is capped: a drawing many screens across is ordinary here, and
+    // reaching the rest of it is what the canvas is for. Capping the
+    // height would only decide in advance how much detail zooming in is
+    // ever allowed to reveal. Height first, since it is what the crowd of
+    // nodes decides, and the width follows from it.
+    const height = fullest * (NODE_SPACE + NODE_PADDING) + MARGIN.top + MARGIN.bottom
+    const gap = Math.max(MIN_COLUMN_GAP, height * COLUMN_GAP_OF_HEIGHT)
+    const width = MARGIN.left + gap * (columns - 1) + MARGIN.right
 
     // Hop decides the column: the seed (hop 0) in the middle, each hop
     // upstream one column to its left and each hop downstream one to its
@@ -129,14 +171,67 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
       links: links.map((link) => ({ ...link })),
     })
 
-    return { ...graph, kindOf, addressOf, height }
-  }, [nodes, links, width])
+    return { ...graph, kindOf, addressOf, width, height }
+  }, [nodes, links])
 
   const { kindOf, addressOf } = layout
   const path = sankeyLinkHorizontal<Node, Link>()
   // Hover to follow a chain, click to keep it lit.
   const lit =
     hovered !== null && 'event_id' in hovered ? hovered.event_id : pinned
+
+  // Wheel to zoom, drag to move. The transform is kept in state as well as
+  // applied, because how thick a hairline has to be drawn depends on how
+  // far in we are.
+  useEffect(() => {
+    const svg = svgRef.current
+    if (svg === null) return
+    const behaviour = zoom<SVGSVGElement, unknown>()
+      .scaleExtent(ZOOM_RANGE)
+      .on('zoom', (event) => setView(event.transform))
+    select(svg).call(behaviour)
+    zoomer.current = behaviour
+    return () => {
+      select(svg).on('.zoom', null)
+      zoomer.current = null
+    }
+  }, [])
+
+  /** The whole drawing in the window at once, centred. */
+  const fit = useCallback(() => {
+    const svg = svgRef.current
+    const behaviour = zoomer.current
+    if (svg === null || behaviour === null) return
+    const scale = Math.min(
+      (viewport.width - FIT_PADDING * 2) / layout.width,
+      (viewport.height - FIT_PADDING * 2) / layout.height,
+      1,
+    )
+    const k = Math.max(ZOOM_RANGE[0], scale)
+    select(svg).call(
+      behaviour.transform,
+      zoomIdentity
+        .translate(
+          (viewport.width - layout.width * k) / 2,
+          (viewport.height - layout.height * k) / 2,
+        )
+        .scale(k),
+    )
+  }, [layout, viewport])
+
+  // Fitted when the drawing itself changes, and once the canvas has been
+  // measured for the first time. Not when the window changes size: someone
+  // looking closely at one corner should not be thrown back to the whole
+  // picture because a side panel was folded away.
+  const fitted = useRef(false)
+  useEffect(() => {
+    fitted.current = false
+  }, [layout])
+  useEffect(() => {
+    if (fitted.current) return
+    fitted.current = true
+    fit()
+  }, [fit])
 
   // Opened as a modal so the browser handles Esc and the backdrop, which
   // saves writing focus handling of our own.
@@ -173,7 +268,16 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
 
   return (
     <div className="chart" ref={chartRef}>
-      <svg width={width} height={layout.height} onMouseMove={moveTip}>
+      <button type="button" className="fit" onClick={fit}>
+        Fit
+      </button>
+      <svg
+        ref={svgRef}
+        width={viewport.width}
+        height={viewport.height}
+        onMouseMove={moveTip}
+      >
+        <g transform={view.toString()}>
         <g>
           {layout.links.map((link, index) => (
             <path
@@ -183,12 +287,15 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
               stroke={blend(link, palette, kindOf)}
               // A band's width is its share of the money, which leaves the
               // small ones a hairline when amounts span orders of
-              // magnitude. Once a chain is lit the question is where it
-              // goes, not how much, so give it enough width to follow.
+              // magnitude. The floor is measured on the screen rather than
+              // on the drawing, so a hairline stays visible however far
+              // out we are, and stops being widened at all once there is
+              // room for its true share. Once a chain is lit the question
+              // is where it goes, not how much, so give it more to follow.
               strokeWidth={
                 lit === link.event_id
-                  ? Math.max(3, link.width ?? 1)
-                  : Math.max(1, link.width ?? 1)
+                  ? Math.max(3 / view.k, link.width ?? 1)
+                  : Math.max(1 / view.k, link.width ?? 1)
               }
               onMouseEnter={() => setHovered(link)}
               onMouseLeave={() => setHovered(null)}
@@ -220,22 +327,25 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
               {/* Labels point away from the picture so nothing overlaps the
                   bands. The seed has bands on both sides, so its label goes
                   above it. */}
-              <text
-                x={
-                  node.hop > 0
-                    ? (node.x0 ?? 0) - 6
-                    : node.hop < 0
-                      ? (node.x1 ?? 0) + 6
-                      : ((node.x0 ?? 0) + (node.x1 ?? 0)) / 2
-                }
-                y={node.hop === 0 ? (node.y0 ?? 0) - 6 : ((node.y0 ?? 0) + (node.y1 ?? 0)) / 2}
-                dy={node.hop === 0 ? undefined : '0.35em'}
-                textAnchor={node.hop > 0 ? 'end' : node.hop < 0 ? 'start' : 'middle'}
-              >
-                {shortAddress(node.address)}
-              </text>
+              {view.k >= LABEL_SCALE && (
+                <text
+                  x={
+                    node.hop > 0
+                      ? (node.x0 ?? 0) - 6
+                      : node.hop < 0
+                        ? (node.x1 ?? 0) + 6
+                        : ((node.x0 ?? 0) + (node.x1 ?? 0)) / 2
+                  }
+                  y={node.hop === 0 ? (node.y0 ?? 0) - 6 : ((node.y0 ?? 0) + (node.y1 ?? 0)) / 2}
+                  dy={node.hop === 0 ? undefined : '0.35em'}
+                  textAnchor={node.hop > 0 ? 'end' : node.hop < 0 ? 'start' : 'middle'}
+                >
+                  {shortAddress(node.address)}
+                </text>
+              )}
             </g>
           ))}
+        </g>
         </g>
       </svg>
 
