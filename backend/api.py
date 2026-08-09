@@ -11,9 +11,8 @@ from fractions import Fraction
 from fastapi import FastAPI, HTTPException
 
 from backend import chains, db
-from backend.engine.edges import Limits, verify_conservation
-from backend.engine.query import replay_seed_window, trace
-from backend.engine.queue_replay import verify_window
+from backend.engine.edges import Limits
+from backend.engine.query import build_edges
 from backend.sankey.assemble import assemble, to_dict
 from backend.timeutil import window_bounds
 
@@ -38,7 +37,7 @@ def query(
     token: str | None = None,
 ) -> dict:
     """Trace one seed address's in-window money and return the Sankey graph,
-    with how long the query took and any verification messages.
+    with how long the query took.
 
     min_amount comes in as whole coins and is converted here; every amount
     going back out is in the smallest unit."""
@@ -52,13 +51,8 @@ def query(
         window_start_ts, before_ts = window_bounds(window_start, window_end)
 
         with db.connect(read_only=True) as conn:
-            # Replayed here rather than through build_edges: the
-            # reconciliation below needs the passbook it read.
-            entries, window = replay_seed_window(
-                conn, address, window_start_ts, before_ts, token
-            )
-            edges = trace(conn, chain_info, address, window, window_start_ts,
-                          before_ts, token, limits)
+            edges = build_edges(conn, chain_info, address, window_start_ts,
+                                before_ts, token, limits)
     except CLIENT_ERRORS as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
@@ -66,6 +60,4 @@ def query(
     return {
         **to_dict(graph),
         "elapsed_ms": round((time.monotonic() - started) * 1000),
-        "warnings": (verify_window(entries, window_start_ts, window)
-                     + verify_conservation(edges)),
     }

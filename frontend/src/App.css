@@ -68,8 +68,7 @@ button[type='submit'] {
   opacity: 0.75;
 }
 
-.error,
-.warning {
+.error {
   border-left: 3px solid currentColor;
   padding: 0.5rem 0.75rem;
   margin: 1rem 0;

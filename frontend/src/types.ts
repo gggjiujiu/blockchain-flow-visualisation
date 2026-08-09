@@ -38,8 +38,6 @@ export interface QueryResult {
   nodes: Node[]
   links: Link[]
   elapsed_ms: number
-  /** Empty when the picture holds up; a message per failed check otherwise. */
-  warnings: string[]
 }
 
 /** The form's fields, which are also the query parameters and the URL. */

@@ -205,17 +205,6 @@ export default function App() {
             {result.elapsed_ms} ms
           </p>
 
-          {result.warnings.length > 0 && (
-            <div className="warning">
-              <strong>The picture does not add up</strong>
-              <ul>
-                {result.warnings.map((message) => (
-                  <li key={message}>{message}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           {/* An empty answer is not a failure, so it is said plainly here
               rather than in the warning bar, which means the picture is
               wrong. It talks about the query and not about the address,
