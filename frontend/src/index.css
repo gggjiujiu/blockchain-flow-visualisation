@@ -50,15 +50,11 @@
   }
 }
 
-/* No width of its own: the page decides how wide each of its parts should
-   be, and the chart wants more room than the text does. */
+/* The application fills the window and manages its own columns; nothing
+   here should give it a width, a height or a scrollbar of its own. */
 #root {
-  margin: 0 auto;
-  text-align: center;
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
+  height: 100svh;
+  overflow: hidden;
 }
 
 body {
