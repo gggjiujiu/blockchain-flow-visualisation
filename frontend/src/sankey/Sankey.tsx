@@ -8,8 +8,7 @@ import {
 import { select } from 'd3-selection'
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom'
 import { isOthers, type OthersLink } from './aggregate'
-import { addressLookup, blend, kindLookup, type Palette } from './colour'
-import { originKey } from './origins'
+import { blend, type Naming, type Palette } from './colour'
 import { btc, shortAddress, shortId, utc } from '../format'
 import type { Link, Node } from '../types'
 
@@ -63,11 +62,14 @@ interface Props {
   /** Which colour belongs to which origin. Worked out by the caller, which
    * also has the legend that explains it, so the two cannot disagree. */
   palette: Palette
+  /** Names for node ids, covering the whole query. An origin can sit
+   * behind a rolled-up band and still need naming in a band's list. */
+  naming: Naming
   /** Called when a rolled-up band is clicked, to open what it stands for. */
   onOpenBundle: (groupKey: string) => void
 }
 
-export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
+export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: Props) {
   const [hovered, setHovered] = useState<LayoutNode | LayoutLink | null>(null)
   // Bands of one event are never merged, so a chain reads as several
   // separate bands. Lighting the whole event at once is what puts them
@@ -123,9 +125,6 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
   }, [menu])
 
   const layout = useMemo(() => {
-    const kindOf = kindLookup(nodes)
-    const addressOf = addressLookup(nodes)
-
     const hops = nodes.map((node) => node.hop)
     const maxHop = Math.max(...hops)
     const columns = maxHop - Math.min(...hops) + 1
@@ -171,10 +170,9 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
       links: links.map((link) => ({ ...link })),
     })
 
-    return { ...graph, kindOf, addressOf, width, height }
+    return { ...graph, width, height }
   }, [nodes, links])
 
-  const { kindOf, addressOf } = layout
   const path = sankeyLinkHorizontal<Node, Link>()
   // Hover to follow a chain, click to keep it lit.
   const lit =
@@ -284,7 +282,7 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
               key={index}
               className={`link${lit !== null && link.event_id !== lit ? ' faded' : ''}`}
               d={path(link) ?? undefined}
-              stroke={blend(link, palette, kindOf)}
+              stroke={blend(link, palette)}
               // A band's width is its share of the money, which leaves the
               // small ones a hairline when amounts span orders of
               // magnitude. The floor is measured on the screen rather than
@@ -352,7 +350,7 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
       <div ref={tipRef} className={`tip${hovered === null ? '' : ' visible'}`}>
         {hovered !== null &&
           ('event_id' in hovered ? (
-            <LinkTip link={hovered} kindOf={kindOf} addressOf={addressOf} />
+            <LinkTip link={hovered} naming={naming} />
           ) : (
             <NodeTip node={hovered} />
           ))}
@@ -399,7 +397,7 @@ export default function Sankey({ nodes, links, palette, onOpenBundle }: Props) {
           ✕
         </button>
         {detail !== null && (
-          <LinkDetails link={detail} kindOf={kindOf} addressOf={addressOf} />
+          <LinkDetails link={detail} naming={naming} />
         )}
       </dialog>
     </div>
@@ -418,8 +416,6 @@ function NodeTip({ node }: { node: LayoutNode }) {
 }
 
 type Deposit = { block_timestamp: number; amount: number }
-type KindOf = (id: string) => string
-type AddressOf = (id: string) => string
 
 /** How many lines of each list the tooltip shows before saying how much it
  * is leaving out. A glance is what the tooltip is for; the whole of it is
@@ -432,10 +428,14 @@ const TIP_ROWS = 3
  * Both repeat before this: one deposit can be traced for several downstream
  * payments, and a rolled-up band strings its members' lists together, so
  * without adding up, the same address or transaction appears several times,
- * each with a fraction of what it really carried. Mints share a key here as
- * they do in the colouring, being one story wherever they sit.
+ * each with a fraction of what it really carried.
+ *
+ * Origins add up per node, which is one address at one hop. The same
+ * address two hops out is a second row, because the picture draws it as a
+ * second block with a band of its own, and a list that quietly merged the
+ * two would not answer for what is on screen.
  */
-function summarise(link: LayoutLink, kindOf: KindOf) {
+function summarise(link: LayoutLink) {
   const byTx = new Map<string, Deposit>()
   for (const detail of link.details) {
     const seen = byTx.get(detail.via_tx)
@@ -447,8 +447,7 @@ function summarise(link: LayoutLink, kindOf: KindOf) {
 
   const byOrigin = new Map<string, number>()
   for (const origin of link.origins) {
-    const key = originKey(origin.origin, kindOf)
-    byOrigin.set(key, (byOrigin.get(key) ?? 0) + origin.amount)
+    byOrigin.set(origin.origin, (byOrigin.get(origin.origin) ?? 0) + origin.amount)
   }
 
   return {
@@ -457,24 +456,18 @@ function summarise(link: LayoutLink, kindOf: KindOf) {
   }
 }
 
-const originName = (key: string, addressOf: AddressOf): string =>
-  key === 'mint' ? '⛏ mint' : addressOf(key)
+/** A mint is the one origin that is not anybody, so it is named for what
+ * it is rather than by an address nobody can look up. */
+const originName = (id: string, naming: Naming): string =>
+  naming.isMint(id) ? '⛏ mint' : naming.address(id)
 
 /** The address at one end of a band. The layout replaces the ids it was
  * given with the node objects themselves. */
 const endAddress = (end: LayoutLink['source']): string =>
   typeof end === 'object' ? (end as LayoutNode).address : String(end)
 
-function LinkTip({
-  link,
-  kindOf,
-  addressOf,
-}: {
-  link: LayoutLink
-  kindOf: KindOf
-  addressOf: AddressOf
-}) {
-  const { origins, deposits } = summarise(link, kindOf)
+function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
+  const { origins, deposits } = summarise(link)
   const value = link.value ?? 1
   const share = (amount: number) => `${((amount / value) * 100).toFixed(1)}%`
 
@@ -492,11 +485,11 @@ function LinkTip({
       <div className="dim">event {shortId(link.event_id)}</div>
 
       <div className="tip-heading">from ({origins.length})</div>
-      {origins.slice(0, TIP_ROWS).map(([key, amount]) => (
-        <div key={key}>
-          {key === 'mint' ? '⛏ mint' : shortId(addressOf(key))}{' '}
+      {origins.slice(0, TIP_ROWS).map(([id, amount]) => (
+        <div key={id}>
+          {naming.isMint(id) ? '⛏ mint' : shortId(naming.address(id))}{' '}
           <span className="dim">
-            {share(amount)} · {btc(amount)}
+            hop {naming.hop(id)} · {share(amount)} · {btc(amount)}
           </span>
         </div>
       ))}
@@ -526,16 +519,8 @@ function LinkTip({
 
 /** Everything the tooltip abbreviates: both lists whole, each scrolling on
  * its own so a long one cannot bury the other, and nothing shortened. */
-function LinkDetails({
-  link,
-  kindOf,
-  addressOf,
-}: {
-  link: LayoutLink
-  kindOf: KindOf
-  addressOf: AddressOf
-}) {
-  const { origins, deposits } = summarise(link, kindOf)
+function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
+  const { origins, deposits } = summarise(link)
   const value = link.value ?? 1
 
   return (
@@ -559,12 +544,19 @@ function LinkDetails({
       <div className="detail-lists">
         <section>
           <h3>from ({origins.length})</h3>
+          {/* Named columns, because a row carries four things and an
+              address is long enough that the rest is easy to misread. */}
           <ul>
-            {origins.map(([key, amount]) => (
-              <li key={key}>
-                <span className="id">{originName(key, addressOf)}</span>
+            <li className="head">
+              <span className="id">address</span>
+              <span className="dim">hop · share · amount</span>
+            </li>
+            {origins.map(([id, amount]) => (
+              <li key={id}>
+                <span className="id">{originName(id, naming)}</span>
                 <span className="dim">
-                  {((amount / value) * 100).toFixed(1)}% · {btc(amount)}
+                  hop {naming.hop(id)} · {((amount / value) * 100).toFixed(1)}% ·{' '}
+                  {btc(amount)}
                 </span>
               </li>
             ))}
@@ -574,6 +566,10 @@ function LinkDetails({
         <section>
           <h3>deposits ({deposits.length})</h3>
           <ul>
+            <li className="head">
+              <span className="id">transaction</span>
+              <span className="dim">time · amount</span>
+            </li>
             {deposits.map(([via_tx, detail]) => (
               <li key={via_tx}>
                 <span className="id">{via_tx}</span>

@@ -455,6 +455,20 @@ label.stacked input {
   border-bottom: 0;
 }
 
+/* Column names, kept with the rows rather than above the box so they do
+   not scroll away from what they name. */
+.detail-lists li.head {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.detail-lists li.head .id {
+  font-family: inherit;
+}
+
 .detail-lists .id {
   font-family: var(--mono);
   overflow-wrap: anywhere;

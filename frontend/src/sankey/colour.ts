@@ -2,7 +2,7 @@
 // origins, so one story keeps one colour all the way across the picture.
 
 import { lab } from 'd3-color'
-import { originKey, originTotals } from './origins'
+import { originTotals } from './origins'
 import type { Link, Node } from '../types'
 
 // The first six are the prototype's, picked to stay apart once blended.
@@ -24,6 +24,16 @@ const SERIES = [
 ]
 export const MAX_COLOURED_ORIGINS = SERIES.length
 export const OTHER = '#8a8a85'
+// Newly created money keeps one colour of its own, whichever hop it turns
+// up at, so a picture says at a glance how much of it was mined. It is a
+// reserved slot rather than a series one: it never takes a place from the
+// addresses, and it is deliberately the darkest thing here, since none of
+// the twelve go near that.
+export const MINT_COLOUR = '#3b2f14'
+
+/** Mints are ordinary nodes everywhere else, but they alone are not
+ * anybody, so this is the one place their address is worth asking about. */
+export const MINT_ADDRESS = 'mint'
 
 export interface Palette {
   /** Origin key to colour. */
@@ -34,16 +44,22 @@ export interface Palette {
   total: number
 }
 
-type KindOf = (nodeId: string) => string
-
-export const kindLookup = (nodes: Node[]): KindOf => {
-  const kinds = new Map(nodes.map((node) => [node.id, node.kind]))
-  return (id) => kinds.get(id) ?? 'address'
+/** What a node id resolves to. Built from the whole query, never from what
+ * is drawn: an origin can sit behind a rolled-up band and still need
+ * naming in the list of where a band's money came from. */
+export interface Naming {
+  address: (id: string) => string
+  hop: (id: string) => number | undefined
+  isMint: (id: string) => boolean
 }
 
-export const addressLookup = (nodes: Node[]) => {
-  const addresses = new Map(nodes.map((node) => [node.id, node.address]))
-  return (id: string) => addresses.get(id) ?? id
+export const naming = (nodes: Node[]): Naming => {
+  const known = new Map(nodes.map((node) => [node.id, node]))
+  return {
+    address: (id) => known.get(id)?.address ?? id,
+    hop: (id) => known.get(id)?.hop,
+    isMint: (id) => known.get(id)?.address === MINT_ADDRESS,
+  }
 }
 
 /**
@@ -58,13 +74,22 @@ export const addressLookup = (nodes: Node[]) => {
  * Past the end of the palette everyone shares one grey. That is why a
  * legend can say nothing about them one by one, and why they are worth a
  * page of their own.
+ *
+ * Mints take the reserved colour and no slot, so the twelve are spent on
+ * addresses, which are the ones worth telling apart.
  */
-export function buildPalette(links: Link[], kindOf: KindOf): Palette {
-  const ranked = originTotals(links, kindOf)
+export function buildPalette(links: Link[], naming: Naming): Palette {
+  const ranked = originTotals(links)
   const colours = new Map<string, string>()
-  ranked.forEach(([key], index) => {
-    colours.set(key, index < MAX_COLOURED_ORIGINS ? SERIES[index] : OTHER)
-  })
+  let slot = 0
+  for (const [id] of ranked) {
+    if (naming.isMint(id)) {
+      colours.set(id, MINT_COLOUR)
+      continue
+    }
+    colours.set(id, slot < MAX_COLOURED_ORIGINS ? SERIES[slot] : OTHER)
+    slot += 1
+  }
   return {
     colours,
     ranked,
@@ -77,13 +102,13 @@ export function buildPalette(links: Link[], kindOf: KindOf): Palette {
  * in, mixed in Lab so the result reads as a real mixture rather than a
  * muddy average of RGB numbers.
  */
-export function blend(link: Link, palette: Palette, kindOf: KindOf): string {
+export function blend(link: Link, palette: Palette): string {
   let l = 0
   let a = 0
   let b = 0
   let weight = 0
   for (const origin of link.origins) {
-    const colour = lab(palette.colours.get(originKey(origin.origin, kindOf)) ?? OTHER)
+    const colour = lab(palette.colours.get(origin.origin) ?? OTHER)
     l += colour.l * origin.amount
     a += colour.a * origin.amount
     b += colour.b * origin.amount

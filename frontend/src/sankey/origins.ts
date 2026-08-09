@@ -4,28 +4,26 @@
 
 import type { Link } from '../types'
 
-type KindOf = (nodeId: string) => string
-
-// All mints are the same story, new money, so they share one key however
-// many hops out they sit.
-export const originKey = (originId: string, kindOf: KindOf): string =>
-  kindOf(originId) === 'mint' ? 'mint' : originId
-
 /**
  * How much each origin put into these bands, largest first.
+ *
+ * An origin is a node, which is to say one address at one hop, and two
+ * hops of the same address stay apart: the picture draws them as two
+ * blocks with two bands, and a list that merged them would not match what
+ * is on screen. Mints are no exception, though everything the money was
+ * created in shares one colour, which is where that story is told.
  *
  * Counted where money enters the picture, on the bands leaving an origin,
  * which is the only place origin and payer are the same node. Counting
  * every band instead would count the same satoshi again at each hop it
  * travels, and rank long chains above big ones.
  */
-export function originTotals(links: Link[], kindOf: KindOf): [string, number][] {
+export function originTotals(links: Link[]): [string, number][] {
   const totals = new Map<string, number>()
   for (const link of links) {
     for (const origin of link.origins) {
       if (origin.origin !== link.source) continue
-      const key = originKey(origin.origin, kindOf)
-      totals.set(key, (totals.get(key) ?? 0) + origin.amount)
+      totals.set(origin.origin, (totals.get(origin.origin) ?? 0) + origin.amount)
     }
   }
   return [...totals].sort((a, b) => b[1] - a[1])

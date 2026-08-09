@@ -3,7 +3,7 @@ import './App.css'
 import Sankey from './sankey/Sankey'
 import { aggregate } from './sankey/aggregate'
 import OriginsPanel from './sankey/OriginsPanel'
-import { addressLookup, buildPalette, kindLookup } from './sankey/colour'
+import { buildPalette, naming } from './sankey/colour'
 import { shortAddress } from './format'
 import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
 
@@ -113,16 +113,13 @@ export default function App() {
     [result, limit, expanded],
   )
 
-  // Built from the answer rather than from what is drawn, so an address
-  // keeps its colour however the roll-up is set. Which of them the legend
-  // then lists is a separate question, answered where the legend is.
+  // Names and colours both come from the whole answer, never from what is
+  // drawn: an origin can sit behind a rolled-up band and still have to be
+  // named and coloured wherever it is listed.
+  const names = useMemo(() => (result === null ? null : naming(result.nodes)), [result])
   const palette = useMemo(
-    () => (result === null ? null : buildPalette(result.links, kindLookup(result.nodes))),
-    [result],
-  )
-  const addressOf = useMemo(
-    () => (result === null ? null : addressLookup(result.nodes)),
-    [result],
+    () => (result === null || names === null ? null : buildPalette(result.links, names)),
+    [result, names],
   )
 
   const toggleBundle = (groupKey: string) => {
@@ -199,7 +196,7 @@ export default function App() {
       </Panel>
 
       <main className="stage">
-        {result !== null && shown !== null && palette !== null && (
+        {result !== null && shown !== null && palette !== null && names !== null && (
           /* An empty answer is not a failure, so it is said plainly rather
              than as a warning. It talks about the query and not about the
              address, because with both hop counts at 0 the address may
@@ -219,6 +216,7 @@ export default function App() {
               nodes={shown.nodes}
               links={shown.links}
               palette={palette}
+              naming={names}
               onOpenBundle={toggleBundle}
             />
           )
@@ -292,8 +290,8 @@ export default function App() {
               </div>
             )}
 
-            {palette !== null && addressOf !== null && (
-              <OriginsPanel palette={palette} addressOf={addressOf} />
+            {palette !== null && names !== null && (
+              <OriginsPanel palette={palette} naming={names} />
             )}
           </>
         )}
