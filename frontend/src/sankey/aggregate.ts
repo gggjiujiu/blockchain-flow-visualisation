@@ -37,37 +37,56 @@ const groupKeyOf = (link: Link): string =>
     ? `in:${link.target}:${link.event_id}`
     : `out:${link.source}:${link.event_id}`
 
-/** The end that gets hidden when a link is rolled up. */
+/** The far end of a band, the one a step further from the seed. */
 const outerEnd = (link: Link): string =>
   link.hop > 0 ? link.source : link.target
 
-/** The other end, the one nearer the seed. An edge always runs from the
- * outer end towards the seed, whichever side of it we are on. */
+/** The near end, the one a step closer to the seed. An edge always runs
+ * from the outer end towards the seed, whichever side of it we are on. */
 const innerEnd = (link: Link): string =>
   link.hop > 0 ? link.target : link.source
 
 /**
- * Everything reachable outwards from these nodes, within one event. When a
- * band is rolled up its far end goes with it, and so must whatever hangs
- * off that end, or the picture is left with links pointing at nodes that
- * were never drawn.
+ * The bands that can still be reached from the seed, walking outwards.
+ *
+ * A band is drawn when its near end has been reached, and reaching it puts
+ * the band's far end within reach in turn. Rolling a group up leaves its
+ * members off this list, so nothing beyond them is ever reached, which is
+ * what folds a whole branch away with the band that stood for it.
+ *
+ * Asked the other way round, from each rolled-up band outwards, this goes
+ * wrong wherever a node has more than one way in. A mint is one node for
+ * every block ever mined, so hundreds of payers hang off it: rolling up
+ * one of them condemned the mint, and with it every band it fed, payers
+ * still on the picture included. Reachability asks only about the band in
+ * front of it, so a shared node keeps whatever still leads to it.
+ *
+ * Events walk separately, each being its own causal chain.
  */
-function hiddenBehind(roots: Set<string>, links: Link[], event_id: string): Set<string> {
-  const hidden = new Set(roots)
+function reachable(links: Link[], seeds: Set<string>): Set<Link> {
+  const drawn = new Set<Link>()
+  const arrived = new Map<string, Set<string>>()
+  const at = (event_id: string) => {
+    const seen = arrived.get(event_id)
+    if (seen !== undefined) return seen
+    const fresh = new Set(seeds)
+    arrived.set(event_id, fresh)
+    return fresh
+  }
+
   let growing = true
   while (growing) {
     growing = false
     for (const link of links) {
-      if (link.event_id !== event_id) continue
-      // The node one step further out is hidden when the inner one is.
-      const outer = outerEnd(link)
-      if (hidden.has(innerEnd(link)) && !hidden.has(outer)) {
-        hidden.add(outer)
-        growing = true
-      }
+      if (drawn.has(link)) continue
+      const here = at(link.event_id)
+      if (!here.has(innerEnd(link))) continue
+      drawn.add(link)
+      here.add(outerEnd(link))
+      growing = true
     }
   }
-  return hidden
+  return drawn
 }
 
 /** A group the reader has opened, described well enough to offer closing
@@ -143,33 +162,7 @@ export function aggregate(
     rolledUp.push({ key, members: ranked.slice(limit) })
   }
 
-  // Whatever hangs off a rolled-up band goes with it. Hiding is per event,
-  // like the grouping: one address funds several of the seed's outflows,
-  // so rolling it up in one event must not remove the band it has in
-  // another.
-  const hiddenIn = (event_id: string, node: string) => `${event_id} ${node}`
-  const hidden = new Set<string>()
-  for (const { members } of rolledUp) {
-    const event_id = members[0].event_id
-    for (const node of hiddenBehind(new Set(members.map(outerEnd)), links, event_id)) {
-      hidden.add(hiddenIn(event_id, node))
-    }
-  }
-
-  const surviving = kept.filter(
-    (link) =>
-      !hidden.has(hiddenIn(link.event_id, link.source)) &&
-      !hidden.has(hiddenIn(link.event_id, link.target)),
-  )
-
-  // A group whose own inner end went with someone else's roll-up is not in
-  // the picture at all, so it gets no band either. Without this the tidying
-  // above would drop its ordinary bands while its rolled-up one survived,
-  // leaving a lone band pointing at a node nothing else reaches. Nothing
-  // cancels itself here: rolling a group up hides ends on its outer side,
-  // never the one it hangs from.
   const bundles: Link[] = rolledUp
-    .filter(({ members }) => !hidden.has(hiddenIn(members[0].event_id, innerEnd(members[0]))))
     .map(({ key, members }) => {
       const first = members[0]
       const value = members.reduce((sum, link) => sum + link.value, 0)
@@ -189,18 +182,27 @@ export function aggregate(
       } as OthersLink
     })
 
-  // A stand-in node per bundle, named by how many it speaks for.
-  const stands: Node[] = bundles.map((bundle) => {
+  // Everything that could be drawn, before asking what still leads back to
+  // the seed. A rolled-up group's members are not among them: the bundle
+  // stands for their money, and being unreachable is exactly what folds
+  // away whatever hung off them.
+  const candidates = [...kept, ...bundles]
+  const seeds = new Set(nodes.filter((node) => node.hop === 0).map((node) => node.id))
+  const reached = reachable(candidates, seeds)
+  const drawn = candidates.filter((link) => reached.has(link))
+
+  // A stand-in node per bundle that survived, named by how many it speaks
+  // for.
+  const stands: Node[] = drawn.filter(isOthers).map((bundle) => {
     const stand = bundle.hop > 0 ? bundle.source : bundle.target
     return {
       id: stand as string,
-      address: `${(bundle as OthersLink).members.length} more`,
+      address: `${bundle.members.length} more`,
       hop: bundle.hop > 0 ? bundle.hop : bundle.hop - 1,
       kind: 'others',
     }
   })
 
-  const drawn = [...surviving, ...bundles]
   return { nodes: nodesOf(drawn, [...nodes, ...stands]), links: drawn, opened }
 }
 
