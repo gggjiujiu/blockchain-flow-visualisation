@@ -4,6 +4,7 @@ from fractions import Fraction
 from backend.engine.edges import (
     MINT,
     STOP_BELOW_THRESHOLD,
+    STOP_HIGH_TRAFFIC,
     STOP_HOP_LIMIT,
     Edge,
 )
@@ -12,6 +13,7 @@ from backend.sankey.assemble import (
     Link,
     LinkDetail,
     LinkOrigin,
+    LinkStop,
     assemble,
     origin_share,
     to_dict,
@@ -35,7 +37,7 @@ def test_one_edge_becomes_one_link_between_two_nodes():
 
     assert set(graph.nodes) == {Node("0:A", "A", 0, "seed"), Node("1:B", "B", 1, "address")}
     assert graph.links == [Link(
-        source="1:B", target="0:A", value=10.0, event_id="ev", hop=1, stop=None,
+        source="1:B", target="0:A", value=10.0, event_id="ev", hop=1, stops=[],
         details=[LinkDetail("dep", 10.0, 100)],
         origins=[LinkOrigin("1:B", 10.0)],
     )]
@@ -51,8 +53,8 @@ def test_same_payer_twice_in_one_event_merges_into_one_band():
     graph = assemble(edges)
 
     assert graph.links == [Link(
-        source="1:B", target="0:A", value=24.0, event_id="ev", hop=1, stop=None,
-        details=[LinkDetail("dep1", 1.0, 100), LinkDetail("dep2", 23.0, 200)],
+        source="1:B", target="0:A", value=24.0, event_id="ev", hop=1, stops=[],
+        details=[LinkDetail("dep2", 23.0, 200), LinkDetail("dep1", 1.0, 100)],
         origins=[LinkOrigin("1:B", 24.0)],
     )]
 
@@ -67,18 +69,38 @@ def test_different_events_stay_apart_between_the_same_pair():
     }
 
 
-def test_different_stop_reasons_stay_apart():
-    # one share was traced further, the other was too small to follow;
-    # the front end draws those two ends differently
+def test_a_followed_share_and_a_stopped_one_stay_apart():
+    # one share was traced further, the other was too small to follow: one
+    # band has a chain behind it and the other ends where it is
     edges = [
         edge(amount=9, via_tx="dep1"),
-        edge(amount=1, via_tx="dep2", stop="below threshold"),
+        edge(amount=1, via_tx="dep2", stop=STOP_BELOW_THRESHOLD),
     ]
     graph = assemble(edges)
 
-    assert {(link.value, link.stop) for link in graph.links} == {
-        (9.0, None), (1.0, "below threshold"),
+    assert {(link.value, tuple(link.stops)) for link in graph.links} == {
+        (9.0, ()),
+        (1.0, (LinkStop(STOP_BELOW_THRESHOLD, 1.0, 1),)),
     }
+
+
+def test_two_stop_reasons_merge_into_one_band():
+    # nobody looked behind any of these three, so they make the same
+    # picture and belong in one band; why each stopped is kept as a
+    # breakdown rather than splitting it
+    edges = [
+        edge(amount=1, via_tx="dep1", stop=STOP_BELOW_THRESHOLD),
+        edge(amount=8, via_tx="dep2", stop=STOP_HIGH_TRAFFIC),
+        edge(amount=2, via_tx="dep3", stop=STOP_HIGH_TRAFFIC),
+    ]
+    graph = assemble(edges)
+
+    assert len(graph.links) == 1
+    assert graph.links[0].value == 11.0
+    assert graph.links[0].stops == [
+        LinkStop(STOP_HIGH_TRAFFIC, 10.0, 2),
+        LinkStop(STOP_BELOW_THRESHOLD, 1.0, 1),
+    ]
 
 
 def test_same_address_at_two_hops_is_two_nodes():
@@ -180,8 +202,9 @@ def test_a_stopped_share_starts_where_it_stopped():
         edge(src="X", dst="B", amount=9, hop=2, stop=STOP_HOP_LIMIT),
     ]
     graph = assemble(edges)
-    followed = next(link for link in graph.links if link.stop is None)
-    stopped = next(link for link in graph.links if link.stop == STOP_BELOW_THRESHOLD)
+    to_seed = [link for link in graph.links if link.target == "0:A"]
+    followed = next(link for link in to_seed if not link.stops)
+    stopped = next(link for link in to_seed if link.stops)
 
     assert followed.origins == [LinkOrigin("2:X", 9.0)]
     assert stopped.origins == [LinkOrigin("1:B", 1.0)]
@@ -248,6 +271,9 @@ def test_to_dict_is_json_shaped():
         {"via_tx": "dep", "amount": 10.0, "block_timestamp": 100},
     ]
     assert data["links"][0]["origins"] == [{"origin": "1:B", "amount": 10.0}]
+    assert data["links"][0]["stops"] == [
+        {"reason": STOP_HOP_LIMIT, "amount": 10.0, "count": 1},
+    ]
 
 
 def test_empty_edge_list():

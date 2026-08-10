@@ -184,11 +184,14 @@ def _edge(deposit: Deposit, src: str, amount: Fraction, stop: str | None) -> Edg
 
 def _stop_reason(deposit: Deposit, share: Fraction, limits: Limits) -> str | None:
     """Why this payer is not worth expanding, None when it is. Only the
-    checks that need no data, so an edge stopped here costs no query."""
+    checks that need no data, so an edge stopped here costs no query.
+
+    The hop limit is asked first because at the limit every edge stops
+    anyway."""
+    if deposit.hop >= limits.max_in_hops:
+        return STOP_HOP_LIMIT
     if not deposit.recurse:
         return STOP_SPENT_RESIDUAL
     if share < limits.min_amount:
         return STOP_BELOW_THRESHOLD
-    if deposit.hop >= limits.max_in_hops:
-        return STOP_HOP_LIMIT
     return None

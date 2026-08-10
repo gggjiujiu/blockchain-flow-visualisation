@@ -39,16 +39,29 @@ class LinkOrigin:
 
 
 @dataclass(frozen=True)
+class LinkStop:
+    """One reason a band was not followed further: how much of it stopped
+    for that reason, and how many expansions did not happen.
+
+    That count can be larger than the number of deposits the band lists,
+    since two expansions downstream can share one transaction."""
+    reason: str
+    amount: float
+    count: int
+
+
+@dataclass(frozen=True)
 class Link:
     """One band, carrying value satoshi from source to target. value is
-    the sum of its details, and of its origins. stop is why source was
-    not traced further, None when it was."""
+    the sum of its details, and of its origins, and of its stops when it
+    has any. stops says why the band was not followed further, one entry
+    per distinct reason, and is empty when it was followed."""
     source: str
     target: str
     value: float
     event_id: str
     hop: int
-    stop: str | None
+    stops: list[LinkStop]
     details: list[LinkDetail]
     origins: list[LinkOrigin]
 
@@ -62,9 +75,12 @@ class GraphData:
 def assemble(edges: list[Edge]) -> GraphData:
     """Turn an edge list into nodes and links.
 
-    Edges become bands by event, endpoints and stop reason. Stop reason
-    counts because a band traced further and one that ends where it is
-    are drawn differently, so they must not merge.
+    Edges become bands by event, endpoints and whether they were followed.
+    Followed or not belongs in that key because it changes the picture: a
+    followed band has more chain drawn behind it, and takes its colour
+    from there. The reason it stopped does not belong, because two bands
+    that both end where they are look alike. Those merge, and their
+    reasons are listed on the band.
 
     One walk groups the bands, collects the nodes and works out each
     edge's origins. It runs from the furthest hop inwards, since an
@@ -74,7 +90,7 @@ def assemble(edges: list[Edge]) -> GraphData:
     twice and two runs can be compared."""
     received: dict[tuple[str, int, str], dict[str, Fraction]] = {}
     origins: list[dict[str, Fraction]] = [{} for _ in edges]
-    grouped: dict[tuple[str, str, str, str | None], list[int]] = {}
+    grouped: dict[tuple[str, str, str, bool], list[int]] = {}
     seen: dict[str, Node] = {}
 
     for index in sorted(range(len(edges)), key=lambda i: -edges[i].hop):
@@ -82,7 +98,8 @@ def assemble(edges: list[Edge]) -> GraphData:
         source = node_id(edge.hop, edge.src)
         target = node_id(edge.hop - 1, edge.dst)
 
-        grouped.setdefault((edge.event_id, source, target, edge.stop), []).append(index)
+        followed = edge.stop is None
+        grouped.setdefault((edge.event_id, source, target, followed), []).append(index)
         if source not in seen:
             seen[source] = node_of(edge.hop, edge.src)
         if target not in seen:
@@ -105,7 +122,7 @@ def assemble(edges: list[Edge]) -> GraphData:
             value=float(sum(edges[i].amount for i in members)),
             event_id=event_id,
             hop=edges[members[0]].hop,
-            stop=stop,
+            stops=_merge_stops(edges[i] for i in members),
             details=sorted(
                 (
                     LinkDetail(edges[i].via_tx, float(edges[i].amount), edges[i].block_timestamp)
@@ -115,11 +132,11 @@ def assemble(edges: list[Edge]) -> GraphData:
             ),
             origins=_merge_origins(origins[i] for i in members),
         )
-        for (event_id, source, target, stop), members in grouped.items()
+        for (event_id, source, target, _followed), members in grouped.items()
     ]
 
     links.sort(key=lambda link: (-link.value, link.source, link.target,
-                                 link.event_id, link.stop or ""))
+                                 link.event_id, bool(link.stops)))
     # Furthest hop first, the order of the columns from the left.
     nodes = sorted(seen.values(), key=lambda node: (-node.hop, node.id))
     return GraphData(nodes=nodes, links=links)
@@ -141,6 +158,26 @@ def origin_share(
         origin: edge.amount * amount / total
         for origin, amount in upstream.items()
     }
+
+
+def _merge_stops(members: Iterable[Edge]) -> list[LinkStop]:
+    """Add up why the edges behind one band were not followed, largest
+    first so the reason most of the money stopped for shows up top.
+
+    Comes back empty for a band that was followed, since a band is either
+    all followed or all stopped: that is part of what grouped its edges."""
+    merged: dict[str, tuple[Fraction, int]] = {}
+    for edge in members:
+        if edge.stop is None:
+            continue
+        amount, count = merged.get(edge.stop, (Fraction(0), 0))
+        merged[edge.stop] = (amount + edge.amount, count + 1)
+    return [
+        LinkStop(reason, float(amount), count)
+        for reason, (amount, count) in sorted(
+            merged.items(), key=lambda item: (-item[1][0], item[0])
+        )
+    ]
 
 
 def _merge_origins(shares: Iterable[dict[str, Fraction]]) -> list[LinkOrigin]:

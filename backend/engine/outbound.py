@@ -162,9 +162,12 @@ def _edge(spend: Spend, dst: str, amount: Fraction, stop: str | None) -> Edge:
 
 def _stop_reason(spend: Spend, share: Fraction, limits: Limits) -> str | None:
     """Why this recipient is not worth following, None when it is. Only the
-    checks that need no data, so an edge stopped here costs no query."""
-    if share < limits.min_amount:
-        return STOP_BELOW_THRESHOLD
+    checks that need no data, so an edge stopped here costs no query.
+
+    The hop limit is asked first because at the limit every edge stops
+    anyway."""
     if -spend.hop >= limits.max_out_hops:
         return STOP_HOP_LIMIT
+    if share < limits.min_amount:
+        return STOP_BELOW_THRESHOLD
     return None

@@ -170,6 +170,19 @@ def test_expand_stops_below_the_amount_threshold(stub):
     ]
 
 
+def test_expand_blames_the_hop_limit_for_a_whole_layer(stub):
+    # at the limit both recipients stop whatever their share is, so the
+    # small one is not singled out as the one below the threshold
+    stub(recipients={"out": [("R", 9), ("S", 1)]},
+         onward={"R": [("r1", 1)], "S": [("s1", 1)]})
+    edges = expand(CONN, CHAIN, [spend(amount=10)], Limits(max_out_hops=1, min_amount=2))
+
+    assert [(e.dst, e.stop) for e in edges] == [
+        ("R", STOP_HOP_LIMIT),
+        ("S", STOP_HOP_LIMIT),
+    ]
+
+
 def test_expand_stops_at_a_high_traffic_recipient(stub):
     stub(recipients={"out": [("R", 1)]}, onward={"R": [("r1", 1)]},
          rows={"R": 500})

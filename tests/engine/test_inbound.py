@@ -161,6 +161,28 @@ def test_expand_stops_below_the_amount_threshold(stub):
     ]
 
 
+def test_expand_blames_the_hop_limit_for_a_whole_layer(stub):
+    # at the limit both payers stop whatever their share is, so the small
+    # one is not singled out as the one below the threshold
+    stub(payers={"dep": [("B", 9), ("C", 1)]},
+         sources={"B": [("b1", 1)], "C": [("c1", 1)]})
+    edges = expand(CONN, CHAIN, [deposit(amount=10)], Limits(max_in_hops=1, min_amount=2))
+
+    assert [(e.src, e.stop) for e in edges] == [
+        ("B", STOP_HOP_LIMIT),
+        ("C", STOP_HOP_LIMIT),
+    ]
+
+
+def test_expand_blames_the_hop_limit_for_a_residual_too(stub):
+    # a partly spent residual at the limit would have stopped there anyway,
+    # so saying so tells it apart from nothing
+    stub(payers={"dep": [("B", 1)]}, sources={"B": [("b1", 1)]})
+    edges = expand(CONN, CHAIN, [deposit(recurse=False)], Limits(max_in_hops=1))
+
+    assert [(e.src, e.stop) for e in edges] == [("B", STOP_HOP_LIMIT)]
+
+
 def test_expand_stops_at_a_high_traffic_address(stub):
     stub(payers={"dep": [("B", 1)]}, sources={"B": [("b1", 1)]},
          rows={"B": 500})
