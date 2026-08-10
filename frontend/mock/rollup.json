@@ -122,7 +122,13 @@
       "value": 500000000,
       "event_id": "tx_seed_spend_01",
       "hop": 1,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 500000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_payer1_pays_seed",
@@ -143,7 +149,7 @@
       "value": 400000000,
       "event_id": "tx_seed_spend_01",
       "hop": 0,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_seed_spend_01",
@@ -168,7 +174,13 @@
       "value": 400000000,
       "event_id": "tx_seed_spend_01",
       "hop": 1,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 400000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_payer2_pays_seed",
@@ -189,7 +201,7 @@
       "value": 300000000,
       "event_id": "tx_seed_spend_01",
       "hop": 0,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_seed_spend_01",
@@ -214,7 +226,13 @@
       "value": 300000000,
       "event_id": "tx_seed_spend_01",
       "hop": 1,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 300000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_payer3_pays_seed",
@@ -235,7 +253,13 @@
       "value": 300000000,
       "event_id": "tx_seed_spend_02",
       "hop": 1,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 300000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_payer6_pays_seed",
@@ -256,7 +280,7 @@
       "value": 200000000,
       "event_id": "tx_seed_spend_01",
       "hop": 0,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_seed_spend_01",
@@ -293,7 +317,13 @@
       "value": 200000000,
       "event_id": "tx_seed_spend_01",
       "hop": 1,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 200000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_payer4_pays_seed",
@@ -314,7 +344,13 @@
       "value": 200000000,
       "event_id": "tx_seed_spend_02",
       "hop": 1,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 200000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_payer7_pays_seed",
@@ -335,7 +371,7 @@
       "value": 120000000,
       "event_id": "tx_seed_spend_01",
       "hop": -1,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_payee2_spends_1",
@@ -360,7 +396,7 @@
       "value": 100000000,
       "event_id": "tx_seed_spend_01",
       "hop": 1,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_payer5_pays_seed",
@@ -393,7 +429,7 @@
       "value": 90000000,
       "event_id": "tx_seed_spend_01",
       "hop": -1,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_payee2_spends_2",
@@ -418,7 +454,7 @@
       "value": 60000000,
       "event_id": "tx_seed_spend_01",
       "hop": -1,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_payee2_spends_3",
@@ -443,7 +479,13 @@
       "value": 40000000,
       "event_id": "tx_seed_spend_01",
       "hop": 2,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 40000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_x_pays_payer5",
@@ -464,7 +506,7 @@
       "value": 30000000,
       "event_id": "tx_seed_spend_01",
       "hop": -1,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_payee2_spends_4",
@@ -489,7 +531,13 @@
       "value": 30000000,
       "event_id": "tx_seed_spend_01",
       "hop": 2,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 30000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_y_pays_payer5",
@@ -510,7 +558,13 @@
       "value": 20000000,
       "event_id": "tx_seed_spend_01",
       "hop": 2,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 20000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_z_pays_payer5",
@@ -531,7 +585,13 @@
       "value": 10000000,
       "event_id": "tx_seed_spend_01",
       "hop": 2,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 10000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_w_pays_payer5",

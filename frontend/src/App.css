@@ -130,14 +130,12 @@ button[type='submit'] {
   --tip-text: #fcfcfb;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text-secondary: #c3c2b7;
-    --node: #8f8e88;
-    --node-seed: #d8d7cf;
-    --tip-bg: #ffffff;
-    --tip-text: #1a1a19;
-  }
+:root[data-theme='dark'] {
+  --text-secondary: #c3c2b7;
+  --node: #8f8e88;
+  --node-seed: #d8d7cf;
+  --tip-bg: #ffffff;
+  --tip-text: #1a1a19;
 }
 
 /* The window onto the drawing, filling the room it is given. */
@@ -421,6 +419,16 @@ label.stacked input {
   .detail-lists {
     grid-template-columns: 1fr;
   }
+}
+
+/* Across both columns and above them: it describes the band as a whole,
+   not one of the two lists it sits over, and it is only ever a few rows. */
+.detail-stops {
+  grid-column: 1 / -1;
+}
+
+.detail-stops ul {
+  max-height: none;
 }
 
 .detail-lists h3 {

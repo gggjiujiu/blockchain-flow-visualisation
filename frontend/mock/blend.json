@@ -50,7 +50,7 @@
       "value": 1000000000,
       "event_id": "tx_seed_spend_01",
       "hop": 1,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_pam_pays_seed",
@@ -75,7 +75,7 @@
       "value": 900000000,
       "event_id": "tx_seed_spend_01",
       "hop": 0,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_seed_spend_01",
@@ -104,7 +104,13 @@
       "value": 600000000,
       "event_id": "tx_seed_spend_01",
       "hop": 2,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 600000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_alice_pays_pam",
@@ -125,7 +131,7 @@
       "value": 500000000,
       "event_id": "tx_seed_spend_01",
       "hop": 1,
-      "stop": null,
+      "stops": [],
       "details": [
         {
           "via_tx": "tx_quinn_pays_seed",
@@ -146,7 +152,13 @@
       "value": 500000000,
       "event_id": "tx_seed_spend_01",
       "hop": 2,
-      "stop": "mint",
+      "stops": [
+        {
+          "reason": "mint",
+          "amount": 500000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_coinbase_to_quinn",
@@ -167,7 +179,13 @@
       "value": 400000000,
       "event_id": "tx_seed_spend_01",
       "hop": 2,
-      "stop": "hop limit",
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 400000000,
+          "count": 1
+        }
+      ],
       "details": [
         {
           "via_tx": "tx_bob_pays_pam",

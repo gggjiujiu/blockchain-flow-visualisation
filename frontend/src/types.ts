@@ -22,14 +22,23 @@ export interface LinkOrigin {
   amount: number
 }
 
+/** One reason a band was not followed further: how much of it stopped for
+ * that reason, and how many leads went unopened. */
+export interface LinkStop {
+  reason: string
+  amount: number
+  count: number
+}
+
 export interface Link {
   source: string
   target: string
   value: number
   event_id: string
   hop: number
-  /** Why the outer end was not followed, null when it was. */
-  stop: string | null
+  /** Why the outer end was not followed, one entry per reason, empty when
+   * it was followed. */
+  stops: LinkStop[]
   details: LinkDetail[]
   origins: LinkOrigin[]
 }

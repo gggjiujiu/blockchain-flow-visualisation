@@ -8,7 +8,7 @@
 // depends on all of its links across every event, and deciding that
 // directly is easy to get wrong.
 
-import type { Link, Node } from '../types'
+import type { Link, LinkStop, Node } from '../types'
 
 export const OTHERS_PREFIX = 'others:'
 
@@ -87,6 +87,30 @@ function reachable(links: Link[], seeds: Set<string>): Set<Link> {
     }
   }
   return drawn
+}
+
+/**
+ * Why the bands inside a bundle were not followed, added up by reason and
+ * ordered the way the backend orders them, largest first.
+ *
+ * A bundle rolls up the smallest bands of a group whether they were
+ * followed or not, so this can cover only part of what it carries. That is
+ * what the amounts are for: they say how much of the bundle stopped, and
+ * the rest of it went on.
+ */
+function mergeStops(members: Link[]): LinkStop[] {
+  const merged = new Map<string, LinkStop>()
+  for (const stop of members.flatMap((link) => link.stops)) {
+    const seen = merged.get(stop.reason)
+    merged.set(stop.reason, {
+      reason: stop.reason,
+      amount: (seen?.amount ?? 0) + stop.amount,
+      count: (seen?.count ?? 0) + stop.count,
+    })
+  }
+  return [...merged.values()].sort(
+    (a, b) => b.amount - a.amount || a.reason.localeCompare(b.reason),
+  )
 }
 
 /** A group the reader has opened, described well enough to offer closing
@@ -172,9 +196,7 @@ export function aggregate(
         source: first.hop > 0 ? stand : first.source,
         target: first.hop > 0 ? first.target : stand,
         value,
-        // A bundle mixes whatever its members were stopped for, so it
-        // claims no single reason of its own.
-        stop: null,
+        stops: mergeStops(members),
         details: members.flatMap((link) => link.details),
         origins: members.flatMap((link) => link.origins),
         members,

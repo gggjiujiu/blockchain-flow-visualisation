@@ -5,6 +5,13 @@ import { aggregate } from './sankey/aggregate'
 import OriginsPanel from './sankey/OriginsPanel'
 import { buildPalette, naming } from './sankey/colour'
 import { shortAddress } from './format'
+import {
+  applyAppearance,
+  rememberAppearance,
+  storedAppearance,
+  watchSystem,
+  type Appearance,
+} from './theme'
 import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
 
 // Ethereum is in the chain registry but its ledger is not built yet, so
@@ -69,6 +76,16 @@ export default function App() {
   // Counts queries rather than naming them, so that running the same one
   // again still counts as starting over. See where it is used below.
   const [runId, setRunId] = useState(0)
+
+  // Light or dark, or whatever the system says. main.tsx has already put
+  // the stored choice in place, so this only has to keep up with changes:
+  // the reader's, and the system's while the reader defers to it.
+  const [appearance, setAppearance] = useState<Appearance>(storedAppearance)
+  useEffect(() => {
+    applyAppearance(appearance)
+    rememberAppearance(appearance)
+    return watchSystem(appearance)
+  }, [appearance])
 
   const run = useCallback(async (params: QueryParams) => {
     setLoading(true)
@@ -295,6 +312,20 @@ export default function App() {
             )}
           </>
         )}
+
+        {/* Outside everything above, since it is worth reaching before a
+            query has been run and it says nothing about the picture. */}
+        <label className="stacked">
+          Appearance
+          <select
+            value={appearance}
+            onChange={(e) => setAppearance(e.target.value as Appearance)}
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
       </Panel>
     </div>
   )

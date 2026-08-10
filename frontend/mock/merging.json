@@ -1,0 +1,226 @@
+{
+  "nodes": [
+    {
+      "id": "3:0_1qqqqqqqqqqqqqqqqqq",
+      "address": "0_1qqqqqqqqqqqqqqqqqq",
+      "hop": 3,
+      "kind": "address"
+    },
+    {
+      "id": "2:0_1aaaaaaaaaaaaaaaaaa",
+      "address": "0_1aaaaaaaaaaaaaaaaaa",
+      "hop": 2,
+      "kind": "address"
+    },
+    {
+      "id": "2:0_1pppppppppppppppppp",
+      "address": "0_1pppppppppppppppppp",
+      "hop": 2,
+      "kind": "address"
+    },
+    {
+      "id": "1:0_1bbbbbbbbbbbbbbbbbb",
+      "address": "0_1bbbbbbbbbbbbbbbbbb",
+      "hop": 1,
+      "kind": "address"
+    },
+    {
+      "id": "0:0_1ssssssssssssssssss",
+      "address": "0_1ssssssssssssssssss",
+      "hop": 0,
+      "kind": "seed"
+    }
+  ],
+  "links": [
+    {
+      "source": "1:0_1bbbbbbbbbbbbbbbbbb",
+      "target": "0:0_1ssssssssssssssssss",
+      "value": 1000000000,
+      "event_id": "tx_event_one",
+      "hop": 1,
+      "stops": [],
+      "details": [
+        {
+          "via_tx": "tx_b_pays_s_1",
+          "amount": 1000000000,
+          "block_timestamp": 1307962800
+        }
+      ],
+      "origins": [
+        {
+          "origin": "2:0_1aaaaaaaaaaaaaaaaaa",
+          "amount": 500000000
+        },
+        {
+          "origin": "3:0_1qqqqqqqqqqqqqqqqqq",
+          "amount": 300000000
+        },
+        {
+          "origin": "2:0_1pppppppppppppppppp",
+          "amount": 200000000
+        }
+      ]
+    },
+    {
+      "source": "1:0_1bbbbbbbbbbbbbbbbbb",
+      "target": "0:0_1ssssssssssssssssss",
+      "value": 600000000,
+      "event_id": "tx_event_two",
+      "hop": 1,
+      "stops": [],
+      "details": [
+        {
+          "via_tx": "tx_b_pays_s_2",
+          "amount": 600000000,
+          "block_timestamp": 1307966400
+        }
+      ],
+      "origins": [
+        {
+          "origin": "2:0_1aaaaaaaaaaaaaaaaaa",
+          "amount": 600000000
+        }
+      ]
+    },
+    {
+      "source": "2:0_1aaaaaaaaaaaaaaaaaa",
+      "target": "1:0_1bbbbbbbbbbbbbbbbbb",
+      "value": 600000000,
+      "event_id": "tx_event_two",
+      "hop": 2,
+      "stops": [
+        {
+          "reason": "high-traffic address",
+          "amount": 600000000,
+          "count": 1
+        }
+      ],
+      "details": [
+        {
+          "via_tx": "tx_a_pays_b_again",
+          "amount": 600000000,
+          "block_timestamp": 1307890000
+        }
+      ],
+      "origins": [
+        {
+          "origin": "2:0_1aaaaaaaaaaaaaaaaaa",
+          "amount": 600000000
+        }
+      ]
+    },
+    {
+      "source": "2:0_1aaaaaaaaaaaaaaaaaa",
+      "target": "1:0_1bbbbbbbbbbbbbbbbbb",
+      "value": 500000000,
+      "event_id": "tx_event_one",
+      "hop": 2,
+      "stops": [
+        {
+          "reason": "high-traffic address",
+          "amount": 400000000,
+          "count": 1
+        },
+        {
+          "reason": "below threshold",
+          "amount": 100000000,
+          "count": 1
+        }
+      ],
+      "details": [
+        {
+          "via_tx": "tx_a_pays_b_big",
+          "amount": 400000000,
+          "block_timestamp": 1307872800
+        },
+        {
+          "via_tx": "tx_a_pays_b_small",
+          "amount": 100000000,
+          "block_timestamp": 1307869200
+        }
+      ],
+      "origins": [
+        {
+          "origin": "2:0_1aaaaaaaaaaaaaaaaaa",
+          "amount": 500000000
+        }
+      ]
+    },
+    {
+      "source": "2:0_1pppppppppppppppppp",
+      "target": "1:0_1bbbbbbbbbbbbbbbbbb",
+      "value": 300000000,
+      "event_id": "tx_event_one",
+      "hop": 2,
+      "stops": [],
+      "details": [
+        {
+          "via_tx": "tx_p_pays_b_kept",
+          "amount": 300000000,
+          "block_timestamp": 1307876400
+        }
+      ],
+      "origins": [
+        {
+          "origin": "3:0_1qqqqqqqqqqqqqqqqqq",
+          "amount": 300000000
+        }
+      ]
+    },
+    {
+      "source": "3:0_1qqqqqqqqqqqqqqqqqq",
+      "target": "2:0_1pppppppppppppppppp",
+      "value": 300000000,
+      "event_id": "tx_event_one",
+      "hop": 3,
+      "stops": [
+        {
+          "reason": "hop limit",
+          "amount": 300000000,
+          "count": 1
+        }
+      ],
+      "details": [
+        {
+          "via_tx": "tx_q_pays_p",
+          "amount": 300000000,
+          "block_timestamp": 1307865600
+        }
+      ],
+      "origins": [
+        {
+          "origin": "3:0_1qqqqqqqqqqqqqqqqqq",
+          "amount": 300000000
+        }
+      ]
+    },
+    {
+      "source": "2:0_1pppppppppppppppppp",
+      "target": "1:0_1bbbbbbbbbbbbbbbbbb",
+      "value": 200000000,
+      "event_id": "tx_event_one",
+      "hop": 2,
+      "stops": [
+        {
+          "reason": "below threshold",
+          "amount": 200000000,
+          "count": 1
+        }
+      ],
+      "details": [
+        {
+          "via_tx": "tx_p_pays_b_dust",
+          "amount": 200000000,
+          "block_timestamp": 1307880000
+        }
+      ],
+      "origins": [
+        {
+          "origin": "2:0_1pppppppppppppppppp",
+          "amount": 200000000
+        }
+      ]
+    }
+  ],
+  "elapsed_ms": 3
+}

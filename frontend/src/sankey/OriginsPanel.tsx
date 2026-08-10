@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { OTHER, type Naming, type Palette } from './colour'
 import { bySize } from './origins'
-import { btc, shortId } from '../format'
+import { btc, btcAmount, shortId } from '../format'
 
 interface Props {
   /** Colours and rankings for the whole query. */
@@ -51,11 +51,17 @@ export default function OriginsPanel({ palette, naming }: Props) {
   const greyed = palette.ranked.filter(([id]) => palette.colours.get(id) === OTHER)
   const greyedTotal = greyed.reduce((sum, [, amount]) => sum + amount, 0)
   const bands = bySize(palette.ranked)
+  const share = (amount: number) =>
+    `${((amount / (palette.total || 1)) * 100).toFixed(1)}%`
 
   return (
     <>
       <div className="origins">
-        <span className="status">Origins</span>
+        {/* The heading names the columns, so the rows below can be bare
+            values with nothing repeated on every line. */}
+        <span className="status">
+          Origins <span className="dim">address · hop · amount (BTC) · share</span>
+        </span>
         <button type="button" className="origins-open" onClick={() => setOpen(true)}>
           All origins ({palette.ranked.length}) ▸
         </button>
@@ -65,17 +71,26 @@ export default function OriginsPanel({ palette, naming }: Props) {
         {coloured.map(([key, total]) => (
           <li key={key}>
             <span className="swatch" style={{ background: palette.colours.get(key) }} />
-            {naming.isMint(key) ? '⛏ mint' : shortId(naming.address(key))}{' '}
-            <span className="dim">hop {naming.hop(key)}</span> · {btc(total)}
+            {naming.isMint(key) ? '⛏ mint' : shortId(naming.address(key))}
+            <span className="dim">
+              {' '}
+              · {naming.hop(key)} · {btcAmount(total)} · {share(total)}
+            </span>
           </li>
         ))}
         {/* One row for everyone the palette ran out of colours for. They
             all share this grey, so naming them one by one would be a wall
-            of identical swatches. */}
+            of identical swatches. Its second column counts them instead of
+            naming a hop, there being no one hop they all sit at. */}
         {greyed.length > 0 && (
           <li>
             <span className="swatch" style={{ background: OTHER }} />
-            other · {greyed.length} origins · {btc(greyedTotal)}
+            other
+            <span className="dim">
+              {' '}
+              · {greyed.length} origins · {btcAmount(greyedTotal)} ·{' '}
+              {share(greyedTotal)}
+            </span>
           </li>
         )}
       </ul>
@@ -100,12 +115,15 @@ export default function OriginsPanel({ palette, naming }: Props) {
           <section>
             <h3>By size</h3>
             <ul>
+              <li className="head">
+                <span className="id">size</span>
+                <span className="dim">origins · amount (BTC) · share</span>
+              </li>
               {bands.map((band) => (
                 <li key={band.exponent}>
                   <span className="id">{bandLabel(band.exponent)}</span>
                   <span className="dim">
-                    {band.count} · {btc(band.total)} ·{' '}
-                    {((band.total / (palette.total || 1)) * 100).toFixed(1)}%
+                    {band.count} · {btcAmount(band.total)} · {share(band.total)}
                   </span>
                 </li>
               ))}
@@ -117,7 +135,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
             <ul>
               <li className="head">
                 <span className="id">address</span>
-                <span className="dim">hop · amount · share</span>
+                <span className="dim">hop · amount (BTC) · share</span>
               </li>
               {palette.ranked.map(([key, amount]) => (
                 <li key={key}>
@@ -129,8 +147,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
                     {name(key, naming)}
                   </span>
                   <span className="dim">
-                    hop {naming.hop(key)} · {btc(amount)} ·{' '}
-                    {((amount / (palette.total || 1)) * 100).toFixed(1)}%
+                    {naming.hop(key)} · {btcAmount(amount)} · {share(amount)}
                   </span>
                 </li>
               ))}
