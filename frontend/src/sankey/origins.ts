@@ -29,6 +29,47 @@ export function originTotals(links: Link[]): [string, number][] {
   return [...totals].sort((a, b) => b[1] - a[1])
 }
 
+/** One address, with every hop it is an origin at added together. */
+export interface AddressTotal {
+  address: string
+  /** The hops it is an origin at, in order, almost always just one. */
+  hops: number[]
+  total: number
+}
+
+/**
+ * The same origins counted by address instead of by node, largest first.
+ *
+ * A node is one address at one hop, which is what the picture draws and
+ * what a colour belongs to, so that is what the rest of this file counts.
+ * This answers the other question: how much money entered the picture at
+ * this address, wherever the tracing happened to reach it. The two lists
+ * read the same whenever no address is an origin at more than one hop,
+ * which is the usual case.
+ */
+export function byAddress(
+  totals: [string, number][],
+  addressOf: (id: string) => string,
+  hopOf: (id: string) => number | undefined,
+): AddressTotal[] {
+  const merged = new Map<string, AddressTotal>()
+  for (const [id, amount] of totals) {
+    const address = addressOf(id)
+    const seen = merged.get(address)
+    const hops = seen?.hops ?? []
+    const hop = hopOf(id)
+    if (hop !== undefined) hops.push(hop)
+    merged.set(address, { address, hops, total: (seen?.total ?? 0) + amount })
+  }
+  // The hops are listed so a merged row can be looked up in the list that
+  // keeps them apart, so they are ordered the way that list is: outermost
+  // first.
+  for (const entry of merged.values()) entry.hops.sort((a, b) => b - a)
+  return [...merged.values()].sort(
+    (a, b) => b.total - a.total || a.address.localeCompare(b.address),
+  )
+}
+
 /** One order of magnitude of origin size: every origin whose amount has
  * the same power of ten, counted and added up. */
 export interface SizeBand {

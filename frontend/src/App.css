@@ -217,10 +217,39 @@ label.stacked input {
   color: var(--text-secondary);
 }
 
+/* Two lines per origin, always: the panel is too narrow to fit an address
+   and three figures on one, and letting them wrap where they happened to
+   run out of room left every row a different shape. The swatch keeps the
+   first line company and the second is indented past it. */
 .legend li {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.4rem;
+  margin-bottom: 0.15rem;
+}
+
+.legend .swatch {
+  align-self: center;
+}
+
+.legend-name {
+  overflow-wrap: anywhere;
+}
+
+.legend-figures {
+  grid-column: 2;
+  opacity: 0.7;
+}
+
+/* The names of the two lines a row takes, quieter than the heading above
+   them so the three do not read as one sentence. */
+.legend-head {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.legend-head:first-of-type {
+  margin-top: 0.35rem;
 }
 
 /* The heading above the legend, with the way into the whole account of
@@ -421,12 +450,13 @@ label.stacked input {
   }
 }
 
-/* Across both columns and above them: it describes the band as a whole,
-   not one of the two lists it sits over, and it is only ever a few rows. */
-.detail-stops {
+/* A list that belongs to the whole window rather than beside another one,
+   so it takes the full width and sits on a row of its own. */
+.detail-lists .full {
   grid-column: 1 / -1;
 }
 
+/* Only ever a few rows, so it needs no scrollbar of its own. */
 .detail-stops ul {
   max-height: none;
 }
@@ -464,13 +494,24 @@ label.stacked input {
 }
 
 /* Column names, kept with the rows rather than above the box so they do
-   not scroll away from what they name. */
+   not scroll away from what they name. Nothing in this row may be
+   transparent, since the rows scroll underneath it: it is set apart by a
+   quieter colour and a heavier weight instead of by fading. */
 .detail-lists li.head {
   position: sticky;
   top: 0;
+  /* Without this the rows scroll over the heading rather than under it.
+     Their dimmed half is faded with opacity, which puts it in the same
+     painting step as this row and later in the document, so it wins. */
+  z-index: 1;
   background: var(--bg);
   font-weight: 600;
-  opacity: 0.75;
+}
+
+.detail-lists li.head .id,
+.detail-lists li.head .dim {
+  opacity: 1;
+  color: var(--text-secondary);
 }
 
 .detail-lists li.head .id {

@@ -572,7 +572,7 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
 
       <div className="detail-lists">
         {link.stops.length > 0 && (
-          <section className="detail-stops">
+          <section className="detail-stops full">
             <h3>stopped</h3>
             <ul>
               <li className="head">
