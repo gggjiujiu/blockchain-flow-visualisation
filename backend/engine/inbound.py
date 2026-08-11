@@ -31,7 +31,7 @@ from backend.engine.edges import (
     Limits,
 )
 from backend.engine.hops import trace_upstream
-from backend.engine.queue_replay import WindowAttribution, harvest_residuals
+from backend.engine.queue_replay import Drain, WindowAttribution, harvest_residuals
 
 STOP_MINT = "mint"
 STOP_SPENT_RESIDUAL = "partly spent residual, upstream already drawn"
@@ -106,6 +106,7 @@ def expand(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,
     roots: list[Deposit],
+    drain: Drain,
     limits: Limits = Limits(),
     token_sid: str | None = None,
 ) -> list[Edge]:
@@ -149,7 +150,7 @@ def expand(
                 continue
             sources = trace_upstream(
                 entries, payer, deposit.tx_sid, deposit.block_number,
-                deposit.tx_index, share,
+                deposit.tx_index, share, drain,
             )
             pending += [
                 Deposit(

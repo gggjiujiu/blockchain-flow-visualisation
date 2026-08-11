@@ -15,6 +15,7 @@ from backend.engine.edges import (
     verify_conservation,
 )
 from backend.engine.hops import ScaledSource
+from backend.engine.methods import drain_fifo
 from backend.engine.inbound import (
     STOP_MINT,
     STOP_SPENT_RESIDUAL,
@@ -60,7 +61,8 @@ def stub(monkeypatch):
             length = rows.get(address, 1)
             return None if length > max_rows else [f"{address} passbook"]
 
-        def fake_trace_upstream(entries, payer, tx_sid, block_number, tx_index, contribution):
+        def fake_trace_upstream(entries, payer, tx_sid, block_number, tx_index,
+                                contribution, drain):
             weights = sources.get(payer, [])
             total = sum(weight for _, weight in weights)
             return [
@@ -109,7 +111,7 @@ def test_seed_deposits_drops_pre_window_lots(make_entry):
 
 def test_expand_one_hop_splits_proportionally(stub):
     stub(payers={"dep": [("B", 3), ("C", 1)]})
-    edges = expand(CONN, CHAIN, [deposit(amount=8)], Limits(max_in_hops=1))
+    edges = expand(CONN, CHAIN, [deposit(amount=8)], drain_fifo, Limits(max_in_hops=1))
 
     assert edges == [
         Edge("out", 1, "B", "A", Fraction(6), "dep", DAY, 0, STOP_HOP_LIMIT),
@@ -119,7 +121,7 @@ def test_expand_one_hop_splits_proportionally(stub):
 
 def test_expand_mint_deposit_points_at_the_mint_node(stub):
     stub(payers={"dep": []})
-    edges = expand(CONN, CHAIN, [deposit(amount=50)])
+    edges = expand(CONN, CHAIN, [deposit(amount=50)], drain_fifo)
 
     assert edges == [Edge("out", 1, MINT, "A", Fraction(50), "dep", DAY, 0, STOP_MINT)]
 
@@ -131,7 +133,7 @@ def test_expand_second_hop_scales_through_the_payer(stub):
         payers={"dep": [("B", 1)], "b1": [("X", 1)], "b2": [("Y", 1)]},
         sources={"B": [("b1", 1), ("b2", 1)]},
     )
-    edges = expand(CONN, CHAIN, [deposit(amount=6)], Limits(max_in_hops=2))
+    edges = expand(CONN, CHAIN, [deposit(amount=6)], drain_fifo, Limits(max_in_hops=2))
 
     assert edges == [
         Edge("out", 1, "B", "A", Fraction(6), "dep", DAY, 0),
@@ -143,7 +145,7 @@ def test_expand_second_hop_scales_through_the_payer(stub):
 
 def test_expand_keeps_the_event_id_all_the_way_up(stub):
     stub(payers={"dep": [("B", 1)], "b1": [("X", 1)]}, sources={"B": [("b1", 1)]})
-    edges = expand(CONN, CHAIN, [deposit(event_id="ev", amount=4)], Limits(max_in_hops=2))
+    edges = expand(CONN, CHAIN, [deposit(event_id="ev", amount=4)], drain_fifo, Limits(max_in_hops=2))
 
     assert {edge.event_id for edge in edges} == {"ev"}
 
@@ -152,7 +154,7 @@ def test_expand_stops_below_the_amount_threshold(stub):
     # C's share is 1, under the threshold: drawn but not followed
     stub(payers={"dep": [("B", 9), ("C", 1)], "b1": [("X", 1)]},
          sources={"B": [("b1", 1)], "C": [("c1", 1)]})
-    edges = expand(CONN, CHAIN, [deposit(amount=10)], Limits(max_in_hops=3, min_amount=2))
+    edges = expand(CONN, CHAIN, [deposit(amount=10)], drain_fifo, Limits(max_in_hops=3, min_amount=2))
 
     assert [(e.src, e.dst, e.amount, e.stop) for e in edges] == [
         ("B", "A", Fraction(9), None),
@@ -166,7 +168,7 @@ def test_expand_blames_the_hop_limit_for_a_whole_layer(stub):
     # one is not singled out as the one below the threshold
     stub(payers={"dep": [("B", 9), ("C", 1)]},
          sources={"B": [("b1", 1)], "C": [("c1", 1)]})
-    edges = expand(CONN, CHAIN, [deposit(amount=10)], Limits(max_in_hops=1, min_amount=2))
+    edges = expand(CONN, CHAIN, [deposit(amount=10)], drain_fifo, Limits(max_in_hops=1, min_amount=2))
 
     assert [(e.src, e.stop) for e in edges] == [
         ("B", STOP_HOP_LIMIT),
@@ -178,7 +180,7 @@ def test_expand_blames_the_hop_limit_for_a_residual_too(stub):
     # a partly spent residual at the limit would have stopped there anyway,
     # so saying so tells it apart from nothing
     stub(payers={"dep": [("B", 1)]}, sources={"B": [("b1", 1)]})
-    edges = expand(CONN, CHAIN, [deposit(recurse=False)], Limits(max_in_hops=1))
+    edges = expand(CONN, CHAIN, [deposit(recurse=False)], drain_fifo, Limits(max_in_hops=1))
 
     assert [(e.src, e.stop) for e in edges] == [("B", STOP_HOP_LIMIT)]
 
@@ -186,7 +188,7 @@ def test_expand_blames_the_hop_limit_for_a_residual_too(stub):
 def test_expand_stops_at_a_high_traffic_address(stub):
     stub(payers={"dep": [("B", 1)]}, sources={"B": [("b1", 1)]},
          rows={"B": 500})
-    edges = expand(CONN, CHAIN, [deposit()], Limits(max_in_hops=3, max_passbook_rows=100))
+    edges = expand(CONN, CHAIN, [deposit()], drain_fifo, Limits(max_in_hops=3, max_passbook_rows=100))
 
     assert [(e.src, e.stop) for e in edges] == [("B", STOP_HIGH_TRAFFIC)]
 
@@ -196,7 +198,7 @@ def test_expand_follows_a_payer_sitting_exactly_on_the_cap(stub):
     # length is followed, not turned down
     stub(payers={"dep": [("B", 1)], "b1": [("X", 1)]}, sources={"B": [("b1", 1)]},
          rows={"B": 100})
-    edges = expand(CONN, CHAIN, [deposit()], Limits(max_in_hops=2, max_passbook_rows=100))
+    edges = expand(CONN, CHAIN, [deposit()], drain_fifo, Limits(max_in_hops=2, max_passbook_rows=100))
 
     assert [(e.hop, e.src, e.stop) for e in edges] == [
         (1, "B", None),
@@ -206,7 +208,7 @@ def test_expand_follows_a_payer_sitting_exactly_on_the_cap(stub):
 
 def test_expand_draws_a_partly_spent_residual_one_layer_only(stub):
     stub(payers={"dep": [("B", 1)]}, sources={"B": [("b1", 1)]})
-    edges = expand(CONN, CHAIN, [deposit(recurse=False)], Limits(max_in_hops=3))
+    edges = expand(CONN, CHAIN, [deposit(recurse=False)], drain_fifo, Limits(max_in_hops=3))
 
     assert [(e.src, e.dst, e.stop) for e in edges] == [("B", "A", STOP_SPENT_RESIDUAL)]
 
@@ -218,7 +220,7 @@ def test_expand_walks_breadth_first(stub):
         sources={"B": [("b1", 1)], "C": [("c1", 1)]},
     )
     roots = [deposit(tx_sid="d1", amount=2), deposit(tx_sid="d2", amount=2)]
-    edges = expand(CONN, CHAIN, roots, Limits(max_in_hops=2))
+    edges = expand(CONN, CHAIN, roots, drain_fifo, Limits(max_in_hops=2))
 
     assert [edge.hop for edge in edges] == [1, 1, 2, 2]
 
@@ -228,7 +230,7 @@ def test_expand_default_limits_stop_at_one_hop(stub):
         payers={"dep": [("B", 1)], "b1": [("C", 1)]},
         sources={"B": [("b1", 1)]},
     )
-    edges = expand(CONN, CHAIN, [deposit(amount=1)])
+    edges = expand(CONN, CHAIN, [deposit(amount=1)], drain_fifo)
 
     assert [(e.hop, e.src, e.stop) for e in edges] == [(1, "B", STOP_HOP_LIMIT)]
 
@@ -236,4 +238,4 @@ def test_expand_default_limits_stop_at_one_hop(stub):
 def test_expand_draws_nothing_when_the_hop_limit_is_zero(stub):
     # no inbound side asked for, so not even one layer of stopped edges
     stub(payers={"dep": [("B", 1)]})
-    assert expand(CONN, CHAIN, [deposit()], Limits(max_in_hops=0)) == []
+    assert expand(CONN, CHAIN, [deposit()], drain_fifo, Limits(max_in_hops=0)) == []

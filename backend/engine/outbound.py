@@ -29,7 +29,7 @@ from backend.engine.edges import (
     Limits,
 )
 from backend.engine.hops import trace_downstream
-from backend.engine.queue_replay import WindowAttribution
+from backend.engine.queue_replay import Drain, WindowAttribution
 
 
 @dataclass(frozen=True)
@@ -81,6 +81,7 @@ def expand(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,
     roots: list[Spend],
+    drain: Drain,
     limits: Limits = Limits(),
     before_ts: int | None = None,
     token_sid: str | None = None,
@@ -127,7 +128,7 @@ def expand(
                 continue
             trail = trace_downstream(
                 entries, recipient, spend.tx_sid, spend.block_number,
-                spend.tx_index, share,
+                spend.tx_index, share, drain,
             )
             pending += [
                 Spend(

@@ -24,8 +24,9 @@ import duckdb
 
 from backend import db
 from backend.engine.balance import find_replay_start, running_balance
+from backend.engine import methods
 from backend.engine.datasource import PassbookEntry, fetch_bounded_passbook
-from backend.engine.queue_replay import attribute_outflow, trace_lot_forward
+from backend.engine.queue_replay import Drain, attribute_outflow, trace_lot_forward
 from backend.timeutil import utc_time, window_end_bound
 
 
@@ -65,6 +66,7 @@ def trace_upstream(
     block_number: int,
     tx_index: int,
     contribution: Fraction,
+    drain: Drain,
 ) -> list[ScaledSource]:
     """Find who funded payer_address's own net spend in the transaction at
     (block_number, tx_index), scaled to the portion (contribution) that
@@ -108,7 +110,7 @@ def trace_upstream(
     balances = running_balance(payer_address, entries)
     replay_start = find_replay_start(entries[:target_index], balances[:target_index])
 
-    sources = attribute_outflow(entries, replay_start, target_index)
+    sources = attribute_outflow(entries, replay_start, target_index, drain)
 
     ratio = Fraction(contribution, total_outflow)
     return [
@@ -125,6 +127,7 @@ def trace_downstream(
     block_number: int,
     tx_index: int,
     contribution: Fraction,
+    drain: Drain,
 ) -> DownstreamTrail:
     """Find where money we handed to `address` went next.
 
@@ -166,7 +169,7 @@ def trace_downstream(
     ratio = Fraction(contribution, target.net)
     spent = [
         SpentPortion(outflow, taken * ratio)
-        for outflow, taken in trace_lot_forward(entries, replay_start, tx_sid)
+        for outflow, taken in trace_lot_forward(entries, replay_start, tx_sid, drain)
     ]
     return DownstreamTrail(
         spent=spent,
@@ -209,6 +212,8 @@ def main() -> None:
                         help="give up on a longer passbook"
                              " (default %(default)s)")
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
+    parser.add_argument("--method", required=True, choices=methods.all_ids(),
+                        help="which deposits a spend draws on")
     direction = parser.add_mutually_exclusive_group(required=True)
     direction.add_argument("--upstream", action="store_true",
                            help="the amount was spent there: find what funded it")
@@ -230,7 +235,7 @@ def _print_upstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -
 
     sources = trace_upstream(
         entries, args.address, args.tx_sid,
-        args.block_number, args.tx_index, args.amount,
+        args.block_number, args.tx_index, args.amount, methods.get(args.method),
     )
     if not sources:
         print("No further sources (e.g. a mint) — terminal.")
@@ -267,7 +272,7 @@ def _print_downstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace)
 
     trail = trace_downstream(
         entries, args.address, args.tx_sid,
-        args.block_number, args.tx_index, args.amount,
+        args.block_number, args.tx_index, args.amount, methods.get(args.method),
     )
     print(f"{args.amount} of what {args.address} received in {args.tx_sid} went:")
     for portion in trail.spent:

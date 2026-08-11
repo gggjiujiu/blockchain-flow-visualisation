@@ -1,7 +1,7 @@
-"""FIFO queue replay: attribute outflows to the deposits that funded them.
+"""Queue replay: attribute outflows to the deposits that funded them.
 
 - From replay_start onward: a deposit becomes a new lot at the back of the
-  queue; an outflow is deducted from the front (oldest first), draining
+  queue; an outflow is deducted by the caller's chosen method, draining
   lots fully or partially as needed.
 - A lot remembers which transaction it came from, and that transaction's
   partition_date, to later look up its counterparties.
@@ -12,6 +12,7 @@
 """
 
 import argparse
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
@@ -56,6 +57,11 @@ class AttributedSource:
     amount: int
 
 
+# Takes `amount` out of the queue and reports which lots gave it up,
+# adding up to exactly `amount`. Implementations live in methods.py.
+Drain = Callable[[list[QueueLot], int], list[AttributedSource]]
+
+
 @dataclass
 class WindowAttribution:
     """What one window replay pass produces.
@@ -68,8 +74,8 @@ class WindowAttribution:
     final_queue: list[QueueLot]
 
 
-def replay_fifo(
-    entries: list[PassbookEntry], replay_start: int, target_index: int
+def replay(
+    entries: list[PassbookEntry], replay_start: int, target_index: int, drain: Drain
 ) -> list[QueueLot]:
     """Replay deposits/outflows from replay_start up to (not including)
     target_index, then return the queue state right before target_index
@@ -88,36 +94,13 @@ def replay_fifo(
                 entry.block_timestamp, entry.net, entry.net,
             ))
         else:
-            _drain_fifo(queue, -entry.net)
+            drain(queue, -entry.net)
     return queue
 
 
-def _drain_fifo(queue: list[QueueLot], amount: int) -> list[AttributedSource]:
-    """Deduct amount from the front of the queue, removing drained lots.
-    Returns which lots were taken from and how much from each."""
-    breakdown: list[AttributedSource] = []
-    remaining = amount
-    while remaining > 0:
-        if not queue:
-            raise RuntimeError(
-                f"queue empty with {remaining} left to deduct, "
-                f"replay_start must be wrong (balance went negative undetected)"
-            )
-        lot = queue[0]
-        taken = min(lot.remaining, remaining)
-        lot.remaining -= taken
-        remaining -= taken
-        breakdown.append(AttributedSource(
-            lot.tx_sid, lot.partition_date, lot.block_number, lot.tx_index,
-            lot.block_timestamp, taken
-        ))
-        if lot.remaining == 0:
-            queue.pop(0)
-    return breakdown
-
-
 def attribute_window(
-    entries: list[PassbookEntry], replay_start: int, window_start_ts: int
+    entries: list[PassbookEntry], replay_start: int, window_start_ts: int,
+    drain: Drain,
 ) -> WindowAttribution:
     """Explain every outflow inside the query window in one replay pass.
 
@@ -140,14 +123,14 @@ def attribute_window(
                 entry.block_timestamp, entry.net, entry.net,
             ))
         elif entry.net < 0:
-            breakdown = _drain_fifo(queue, -entry.net)
+            breakdown = drain(queue, -entry.net)
             if entry.block_timestamp >= window_start_ts:
                 results.append((entry, breakdown))
     return WindowAttribution(outflows=results, final_queue=queue)
 
 
 def trace_lot_forward(
-    entries: list[PassbookEntry], replay_start: int, tx_sid: str
+    entries: list[PassbookEntry], replay_start: int, tx_sid: str, drain: Drain
 ) -> list[tuple[PassbookEntry, int]]:
     """Replay forward and watch one deposit being spent.
 
@@ -172,7 +155,7 @@ def trace_lot_forward(
             if entry.tx_sid == tx_sid:
                 deposited = entry.net
         elif entry.net < 0:
-            for source in _drain_fifo(queue, -entry.net):
+            for source in drain(queue, -entry.net):
                 if source.tx_sid == tx_sid:
                     taken.append((entry, source.amount))
                     spent += source.amount
@@ -222,16 +205,16 @@ def verify_window(
 
 
 def attribute_outflow(
-    entries: list[PassbookEntry], replay_start: int, target_index: int
+    entries: list[PassbookEntry], replay_start: int, target_index: int, drain: Drain
 ) -> list[AttributedSource]:
-    """FIFO-attribute the outflow at target_index to its funding deposits.
+    """Attribute the outflow at target_index to its funding deposits.
     The returned amounts add up to exactly the outflow, no more and no less."""
     target = entries[target_index]
     if target.net >= 0:
         raise ValueError(f"entry {target_index} is not an outflow (net={target.net})")
 
-    queue = replay_fifo(entries, replay_start, target_index)
-    return _drain_fifo(queue, -target.net)
+    queue = replay(entries, replay_start, target_index, drain)
+    return drain(queue, -target.net)
 
 
 def _lot_state(lot: QueueLot) -> str:
@@ -319,11 +302,17 @@ def main() -> None:
           the residual in-window deposits with their payers
           (--window-end optional, defaults to the end of the data)
     """
+    # Imported here, not at the top: methods.py imports this module, so the
+    # two cannot import each other. Only the CLI turns a name into a function.
+    from backend.engine import methods
+
     parser = argparse.ArgumentParser(
-        description="FIFO-attribute outflows to their funding deposits: "
+        description="Attribute outflows to their funding deposits: "
                     "one entry (--at) or a whole window (--window-start)"
     )
     parser.add_argument("address", help="address_sid as stored in the ledger")
+    parser.add_argument("--method", required=True, choices=methods.all_ids(),
+                        help="which deposits a spend draws on")
     parser.add_argument("--at", nargs=2, type=int, default=None,
                         metavar=("BLOCK", "TX_INDEX"),
                         help="single-outflow mode: the outflow entry's position")
@@ -337,6 +326,7 @@ def main() -> None:
                              " files when looking up payers. Required in window"
                              " mode, optional with --at (payers printed if given)")
     args = parser.parse_args()
+    drain = methods.get(args.method)
 
     if (args.at is None) == (args.window_start is None):
         parser.error("give exactly one of --at or --window-start")
@@ -364,7 +354,7 @@ def main() -> None:
 
             balances = running_balance(args.address, entries)
             replay_start = find_replay_start(entries[:target_index], balances[:target_index])
-            breakdown = attribute_outflow(entries, replay_start, target_index)
+            breakdown = attribute_outflow(entries, replay_start, target_index, drain)
 
             print(f"Outflow at block {until_block}/{until_tx_index}: "
                   f"{target.net} (tx {target.tx_sid})")
@@ -387,7 +377,7 @@ def main() -> None:
         balances = running_balance(args.address, entries)
         replay_start = find_replay_start(entries, balances, window_start_ts)
 
-        result = attribute_window(entries, replay_start, window_start_ts)
+        result = attribute_window(entries, replay_start, window_start_ts, drain)
         print(f"Replay start: entry {replay_start}")
         _print_window_report(conn, chain, args.address, entries, result, window_start_ts)
 

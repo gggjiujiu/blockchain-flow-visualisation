@@ -11,6 +11,7 @@ from fractions import Fraction
 from fastapi import FastAPI, HTTPException
 
 from backend import chains, db
+from backend.engine import methods
 from backend.engine.edges import Limits
 from backend.engine.query import build_edges
 from backend.sankey.assemble import assemble, to_dict
@@ -28,6 +29,7 @@ app = FastAPI(title="Blockchain flow visualisation")
 def query(
     address: str,
     window_start: date,
+    method: str,
     chain: str = "bitcoin",
     window_end: date | None = None,
     max_in_hops: int = Limits.max_in_hops,
@@ -41,11 +43,15 @@ def query(
 
     address comes in plain, without the chain prefix the data uses.
 
+    method has no default. Which deposits a spend draws on changes the
+    answer, so a query has to say which one it means.
+
     min_amount comes in as whole coins and is converted here; every amount
     going back out is in the smallest unit."""
     started = time.monotonic()
     try:
         chain_info = chains.get(chain)
+        drain = methods.get(method)
         # Fraction keeps the decimal exact; float would not.
         limits = Limits(max_in_hops, max_out_hops,
                         Fraction(min_amount) * chain_info.unit_scale,
@@ -58,7 +64,7 @@ def query(
 
         with db.connect(read_only=True) as conn:
             edges = build_edges(conn, chain_info, seed, window_start_ts,
-                                before_ts, token, limits)
+                                drain, before_ts, token, limits)
     except CLIENT_ERRORS as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 

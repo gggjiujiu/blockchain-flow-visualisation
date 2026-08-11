@@ -21,8 +21,14 @@ from backend.chains import ChainInfo
 from backend.engine.balance import find_replay_start, running_balance
 from backend.engine.datasource import PassbookEntry, fetch_passbook
 from backend.engine import inbound, outbound
+from backend.engine import methods
 from backend.engine.edges import Edge, Limits, verify_conservation
-from backend.engine.queue_replay import WindowAttribution, attribute_window, verify_window
+from backend.engine.queue_replay import (
+    Drain,
+    WindowAttribution,
+    attribute_window,
+    verify_window,
+)
 from backend.timeutil import utc_time, window_bounds
 
 
@@ -30,6 +36,7 @@ def replay_seed_window(
     conn: duckdb.DuckDBPyConnection,
     seed_address: str,
     window_start_ts: int,
+    drain: Drain,
     before_ts: int | None = None,
     token_sid: str | None = None,
 ) -> tuple[list[PassbookEntry], WindowAttribution]:
@@ -38,7 +45,7 @@ def replay_seed_window(
     entries = fetch_passbook(conn, seed_address, token_sid, before_ts)
     balances = running_balance(seed_address, entries)
     replay_start = find_replay_start(entries, balances, window_start_ts)
-    return entries, attribute_window(entries, replay_start, window_start_ts)
+    return entries, attribute_window(entries, replay_start, window_start_ts, drain)
 
 
 def trace(
@@ -47,6 +54,7 @@ def trace(
     seed_address: str,
     window: WindowAttribution,
     window_start_ts: int,
+    drain: Drain,
     before_ts: int | None = None,
     token_sid: str | None = None,
     limits: Limits = Limits(),
@@ -57,8 +65,8 @@ def trace(
     deposits = inbound.seed_deposits(window, seed_address, window_start_ts)
     spends = outbound.seed_spends(window, seed_address)
     return (
-        inbound.expand(conn, chain, deposits, limits, token_sid)
-        + outbound.expand(conn, chain, spends, limits, before_ts, token_sid)
+        inbound.expand(conn, chain, deposits, drain, limits, token_sid)
+        + outbound.expand(conn, chain, spends, drain, limits, before_ts, token_sid)
     )
 
 
@@ -67,6 +75,7 @@ def build_edges(
     chain: ChainInfo,
     seed_address: str,
     window_start_ts: int,
+    drain: Drain,
     before_ts: int | None = None,
     token_sid: str | None = None,
     limits: Limits = Limits(),
@@ -77,9 +86,9 @@ def build_edges(
     if limits.max_in_hops <= 0 and limits.max_out_hops <= 0:
         return []
     _, window = replay_seed_window(
-        conn, seed_address, window_start_ts, before_ts, token_sid
+        conn, seed_address, window_start_ts, drain, before_ts, token_sid
     )
-    return trace(conn, chain, seed_address, window, window_start_ts,
+    return trace(conn, chain, seed_address, window, window_start_ts, drain,
                  before_ts, token_sid, limits)
 
 
@@ -112,6 +121,8 @@ def main() -> None:
     )
     parser.add_argument("address", help="seed address_sid as stored in the ledger")
     parser.add_argument("--chain", required=True, help="chain id, e.g. bitcoin")
+    parser.add_argument("--method", required=True, choices=methods.all_ids(),
+                        help="which deposits a spend draws on")
     parser.add_argument("--window-start", type=date.fromisoformat, required=True,
                         help="window start date (UTC, inclusive)")
     parser.add_argument("--window-end", type=date.fromisoformat, default=None,
@@ -131,6 +142,7 @@ def main() -> None:
     parser.add_argument("--json", default=None, metavar="PATH",
                         help="also write the Sankey graph (nodes and links) to this file")
     args = parser.parse_args()
+    drain = methods.get(args.method)
 
     window_start_ts, before_ts = window_bounds(args.window_start, args.window_end)
     limits = Limits(args.max_in_hops, args.max_out_hops,
@@ -141,9 +153,9 @@ def main() -> None:
         # The replay is done here rather than through build_edges: the
         # reconciliation below needs the passbook it read.
         entries, window = replay_seed_window(
-            conn, args.address, window_start_ts, before_ts, args.token
+            conn, args.address, window_start_ts, drain, before_ts, args.token
         )
-        edges = trace(conn, chain, args.address, window, window_start_ts,
+        edges = trace(conn, chain, args.address, window, window_start_ts, drain,
                       before_ts, args.token, limits)
 
     print_edges(edges)
