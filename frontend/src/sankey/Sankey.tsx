@@ -9,7 +9,7 @@ import { select } from 'd3-selection'
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom'
 import { isOthers, type OthersLink } from './aggregate'
 import { blend, type Naming, type Palette } from './colour'
-import { btc, btcAmount, shortAddress, shortId, utc } from '../format'
+import { btc, btcAmount, plain, shortAddress, shortId, utc } from '../format'
 import type { Link, Node } from '../types'
 
 // d3-sankey only computes: it annotates the data with coordinates and
@@ -459,12 +459,12 @@ function summarise(link: LayoutLink) {
 /** A mint is the one origin that is not anybody, so it is named for what
  * it is rather than by an address nobody can look up. */
 const originName = (id: string, naming: Naming): string =>
-  naming.isMint(id) ? '⛏ mint' : naming.address(id)
+  naming.isMint(id) ? '⛏ mint' : plain(naming.address(id))
 
 /** The address at one end of a band. The layout replaces the ids it was
  * given with the node objects themselves. */
 const endAddress = (end: LayoutLink['source']): string =>
-  typeof end === 'object' ? (end as LayoutNode).address : String(end)
+  plain(typeof end === 'object' ? (end as LayoutNode).address : String(end))
 
 function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
   const { origins, deposits } = summarise(link)
@@ -567,7 +567,7 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
         <dt>to</dt>
         <dd>{endAddress(link.target)}</dd>
         <dt>event</dt>
-        <dd>{link.event_id}</dd>
+        <dd>{plain(link.event_id)}</dd>
       </dl>
 
       <div className="detail-lists">
@@ -622,7 +622,7 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
             </li>
             {deposits.map(([via_tx, detail]) => (
               <li key={via_tx}>
-                <span className="id">{via_tx}</span>
+                <span className="id">{plain(via_tx)}</span>
                 <span className="dim">
                   {utc(detail.block_timestamp)} · {btcAmount(detail.amount)}
                 </span>

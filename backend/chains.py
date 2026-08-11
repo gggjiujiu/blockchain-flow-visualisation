@@ -14,6 +14,14 @@ class ChainInfo:
                      # note token SIDs use ledger_sid as prefix instead
     unit_scale: int  # smallest units in one coin: 1 BTC is 100_000_000 satoshi.
 
+    def address_sid(self, address: str) -> str:
+        """Turn a plain address into the form the data uses: all lower
+        case, with this chain's prefix in front.
+
+        The data stores every address in lower case, but a Bitcoin address
+        is case sensitive, so it has to be lowered to match."""
+        return f"{self.sid_prefix}_{address.lower()}"
+
 
 _REGISTRY: dict[str, ChainInfo] = {
     "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet",

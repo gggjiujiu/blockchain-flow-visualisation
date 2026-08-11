@@ -39,6 +39,8 @@ def query(
     """Trace one seed address's in-window money and return the Sankey graph,
     with how long the query took.
 
+    address comes in plain, without the chain prefix the data uses.
+
     min_amount comes in as whole coins and is converted here; every amount
     going back out is in the smallest unit."""
     started = time.monotonic()
@@ -50,8 +52,12 @@ def query(
                         max_passbook_rows)
         window_start_ts, before_ts = window_bounds(window_start, window_end)
 
+        # The form asks for a plain address; the data names it with a chain
+        # prefix and in lower case.
+        seed = chain_info.address_sid(address)
+
         with db.connect(read_only=True) as conn:
-            edges = build_edges(conn, chain_info, address, window_start_ts,
+            edges = build_edges(conn, chain_info, seed, window_start_ts,
                                 before_ts, token, limits)
     except CLIENT_ERRORS as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

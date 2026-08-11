@@ -4,7 +4,7 @@ import Sankey from './sankey/Sankey'
 import { aggregate } from './sankey/aggregate'
 import OriginsPanel from './sankey/OriginsPanel'
 import { buildPalette, naming } from './sankey/colour'
-import { shortAddress } from './format'
+import { plain, shortAddress } from './format'
 import {
   applyAppearance,
   rememberAppearance,
@@ -171,7 +171,7 @@ export default function App() {
 
         <label className="wide">
           Seed address
-          <input {...field('address')} placeholder="0_1kptdmb..." required />
+          <input {...field('address')} placeholder="1KPTdMB6P7H3yc..." required />
         </label>
 
         <label>
@@ -241,6 +241,20 @@ export default function App() {
       </main>
 
       <Panel side="right" title="Picture">
+        {/* Above everything else, since it is worth reaching before a query
+            has been run and it says nothing about the picture below. */}
+        <label className="stacked">
+          Appearance
+          <select
+            value={appearance}
+            onChange={(e) => setAppearance(e.target.value as Appearance)}
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+
         {result !== null && shown !== null && (
           <>
             {/* What the query answered, which is not what the picture
@@ -293,7 +307,7 @@ export default function App() {
                     key={group.groupKey}
                     type="button"
                     onClick={() => toggleBundle(group.groupKey)}
-                    title={`${group.address} · event ${group.eventId}`}
+                    title={`${plain(group.address)} · event ${plain(group.eventId)}`}
                   >
                     {group.inward ? 'into' : 'out of'}{' '}
                     {shortAddress(group.address)} · {group.hiding} more ✕
@@ -312,20 +326,6 @@ export default function App() {
             )}
           </>
         )}
-
-        {/* Outside everything above, since it is worth reaching before a
-            query has been run and it says nothing about the picture. */}
-        <label className="stacked">
-          Appearance
-          <select
-            value={appearance}
-            onChange={(e) => setAppearance(e.target.value as Appearance)}
-          >
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
       </Panel>
     </div>
   )

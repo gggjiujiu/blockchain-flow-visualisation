@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { OTHER, type Naming, type Palette } from './colour'
 import { byAddress, bySize } from './origins'
-import { btc, btcAmount, shortId } from '../format'
+import { btc, btcAmount, plain, shortId } from '../format'
 
 interface Props {
   /** Colours and rankings for the whole query. */
@@ -26,7 +26,7 @@ interface Props {
 /** A mint is the one origin that is not anybody, so it is named for what
  * it is rather than by an address nobody can look up. */
 const name = (id: string, naming: Naming): string =>
-  naming.isMint(id) ? '⛏ mint' : naming.address(id)
+  naming.isMint(id) ? '⛏ mint' : plain(naming.address(id))
 
 /** "1 BTC to 10 BTC" and so on, written from the power of ten it starts
  * at. */
@@ -174,7 +174,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
               </li>
               {addresses.map((entry) => (
                 <li key={entry.address}>
-                  <span className="id">{entry.address}</span>
+                  <span className="id">{plain(entry.address)}</span>
                   <span className="dim">
                     {entry.hops.join(', ')} · {btcAmount(entry.total)} ·{' '}
                     {share(entry.total)}
