@@ -415,7 +415,11 @@ function NodeTip({ node }: { node: LayoutNode }) {
   )
 }
 
-type Deposit = { block_timestamp: number; amount: number }
+/** One transaction inside a band, with how many of the band's parts it
+ * carried. Usually one; downstream a single spend can move two portions
+ * that were traced separately, and then the stopped table's count reads
+ * as more than there are transactions listed here. */
+type Deposit = { block_timestamp: number; amount: number; parts: number }
 
 /** How many lines of each list the tooltip shows before saying how much it
  * is leaving out. A glance is what the tooltip is for; the whole of it is
@@ -442,6 +446,7 @@ function summarise(link: LayoutLink) {
     byTx.set(detail.via_tx, {
       block_timestamp: detail.block_timestamp,
       amount: (seen?.amount ?? 0) + detail.amount,
+      parts: (seen?.parts ?? 0) + 1,
     })
   }
 
@@ -484,13 +489,16 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
       <b>{btc(link.value ?? 0)}</b>
       <div className="dim">event {shortId(link.event_id)}</div>
 
-      {/* Each heading names its own columns, so the rows underneath can be
-          bare values with nothing repeated on every line. */}
+      {/* Every section is a heading, then its column names, then the rows,
+          so the rows can be bare values with nothing repeated on each
+          line. The names take a line of their own rather than sitting
+          beside the heading: together they are wider than this box, and a
+          list of names broken across two lines reads as gibberish. */}
       {link.stops.length > 0 && (
         <>
-          <div className="tip-heading">
-            stopped{' '}
-            <span className="dim">reason · not followed · amount (BTC) · share</span>
+          <div className="tip-heading">stopped</div>
+          <div className="tip-columns">
+            reason · parts not followed · amount (BTC) · share
           </div>
           {link.stops.slice(0, TIP_ROWS).map((stop) => (
             <div key={stop.reason}>
@@ -510,10 +518,8 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
         </>
       )}
 
-      <div className="tip-heading">
-        from ({origins.length}){' '}
-        <span className="dim">address · hop · amount (BTC) · share</span>
-      </div>
+      <div className="tip-heading">from ({origins.length})</div>
+      <div className="tip-columns">address · hop · amount (BTC) · share</div>
       {origins.slice(0, TIP_ROWS).map(([id, amount]) => (
         <div key={id}>
           {naming.isMint(id) ? '⛏ mint' : shortId(naming.address(id))}{' '}
@@ -530,15 +536,14 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
         </div>
       )}
 
-      <div className="tip-heading">
-        deposits ({deposits.length}){' '}
-        <span className="dim">transaction · time · amount (BTC)</span>
-      </div>
+      <div className="tip-heading">deposits ({deposits.length})</div>
+      <div className="tip-columns">txid · parts · time · amount (BTC)</div>
       {deposits.slice(0, TIP_ROWS).map(([via_tx, detail]) => (
         <div key={via_tx}>
           {shortId(via_tx)}{' '}
           <span className="dim">
-            · {utc(detail.block_timestamp)} · {btcAmount(detail.amount)}
+            · {detail.parts} · {utc(detail.block_timestamp)} ·{' '}
+            {btcAmount(detail.amount)}
           </span>
         </div>
       ))}
@@ -577,7 +582,7 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
             <ul>
               <li className="head">
                 <span className="id">reason</span>
-                <span className="dim">not followed · amount (BTC) · share</span>
+                <span className="dim">parts not followed · amount (BTC) · share</span>
               </li>
               {link.stops.map((stop) => (
                 <li key={stop.reason}>
@@ -617,14 +622,15 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
           <h3>deposits ({deposits.length})</h3>
           <ul>
             <li className="head">
-              <span className="id">transaction</span>
-              <span className="dim">time · amount (BTC)</span>
+              <span className="id">txid</span>
+              <span className="dim">parts · time · amount (BTC)</span>
             </li>
             {deposits.map(([via_tx, detail]) => (
               <li key={via_tx}>
                 <span className="id">{plain(via_tx)}</span>
                 <span className="dim">
-                  {utc(detail.block_timestamp)} · {btcAmount(detail.amount)}
+                  {detail.parts} · {utc(detail.block_timestamp)} ·{' '}
+                  {btcAmount(detail.amount)}
                 </span>
               </li>
             ))}

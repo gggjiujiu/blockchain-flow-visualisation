@@ -107,6 +107,31 @@ button[type='submit'] {
   opacity: 0.75;
 }
 
+/* The query behind the picture: labels in one column, values in the other,
+   the values free to wrap since an address is longer than the panel. */
+.ran {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.1rem 0.6rem;
+  margin: 0.35rem 0 1rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.ran dt {
+  opacity: 0.75;
+}
+
+.ran dd {
+  margin: 0;
+}
+
+/* Only the address may be broken mid-word. Letting every value do it put
+   line breaks inside dates. */
+.ran dd.breakable {
+  overflow-wrap: anywhere;
+}
+
 .empty {
   margin: 1.5rem 0;
   font-size: 0.95rem;
@@ -322,7 +347,8 @@ label.stacked input {
      a click or a hover meant for whatever it is covering. */
   pointer-events: none;
   opacity: 0;
-  max-width: 340px;
+  /* Wide enough for the longest row of column names to stay on one line. */
+  max-width: 380px;
   padding: 0.5rem 0.65rem;
   border-radius: 6px;
   background: var(--tip-bg);
@@ -345,6 +371,14 @@ label.stacked input {
 .tip-heading {
   margin-top: 0.4rem;
   font-weight: 600;
+}
+
+/* The column names, on the line between a heading and its rows. Kept from
+   wrapping: a broken list of names cannot be read, and the box is sized to
+   fit the longest of them. */
+.tip-columns {
+  opacity: 0.7;
+  white-space: nowrap;
 }
 
 /* What the tooltip is leaving out. It only reports; the whole of it is on

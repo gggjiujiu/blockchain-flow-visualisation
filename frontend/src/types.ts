@@ -53,6 +53,7 @@ export interface QueryResult {
 export interface QueryParams {
   chain: string
   address: string
+  method: string
   window_start: string
   window_end: string
   max_in_hops: string
@@ -60,9 +61,13 @@ export interface QueryParams {
   min_amount: string
 }
 
+/** method starts empty on purpose. Which deposits a spend draws on decides
+ * where the money appears to have come from, so it is a choice the reader
+ * makes rather than one the form makes quietly on their behalf. */
 export const EMPTY_PARAMS: QueryParams = {
   chain: 'bitcoin',
   address: '',
+  method: '',
   window_start: '',
   window_end: '',
   max_in_hops: '1',

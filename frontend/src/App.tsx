@@ -22,6 +22,13 @@ const CHAINS = [
   { id: 'ethereum', label: 'Ethereum', available: false },
 ]
 
+// Which of the deposits an address was holding paid for a spend. The
+// backend has the same list; these are the names it answers to.
+const METHODS = [
+  { id: 'fifo', label: 'FIFO' },
+  { id: 'lifo', label: 'LIFO' },
+]
+
 /** The submitted query lives in the address bar, so it survives a reload,
  * can be shared as a link, and the back button walks the history of
  * queries for free. */
@@ -63,6 +70,7 @@ async function fetchQuery(params: QueryParams): Promise<QueryResult> {
 export default function App() {
   const [form, setForm] = useState<QueryParams>(paramsFromUrl)
   const [result, setResult] = useState<QueryResult | null>(null)
+  const [ran, setRan] = useState<QueryParams | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   // How many bands one node shows within one event on one side before the
@@ -90,6 +98,9 @@ export default function App() {
   const run = useCallback(async (params: QueryParams) => {
     setLoading(true)
     setError(null)
+    // What the picture below is of, which is not what the form says: the
+    // form can be edited without running it again.
+    setRan(params)
     // A new query is a new picture, and nothing about how the last one was
     // being looked at carries over. Opened bundles name groups of the graph
     // being replaced, and the chart below starts over for the same reason.
@@ -164,6 +175,24 @@ export default function App() {
               <option key={chain.id} value={chain.id} disabled={!chain.available}>
                 {chain.label}
                 {chain.available ? '' : ' (not loaded yet)'}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {/* No option is selected to begin with, so the reader has to pick
+            one. Which deposits a spend draws on decides where the money
+            appears to have come from, and the form should not answer that
+            for them. */}
+        <label>
+          Method
+          <select {...field('method')} required>
+            <option value="" disabled>
+              Choose…
+            </option>
+            {METHODS.map((method) => (
+              <option key={method.id} value={method.id}>
+                {method.label}
               </option>
             ))}
           </select>
@@ -257,6 +286,26 @@ export default function App() {
 
         {result !== null && shown !== null && (
           <>
+            {/* The query this picture answers, spelled out beside it. The
+                form is not enough: it can be edited without running again,
+                and two methods of one address look alike side by side. */}
+            {ran !== null && (
+              <dl className="ran">
+                <dt>Method</dt>
+                <dd>{METHODS.find((m) => m.id === ran.method)?.label ?? ran.method}</dd>
+                <dt>Seed</dt>
+                <dd className="breakable">{shortAddress(ran.address)}</dd>
+                <dt>From</dt>
+                <dd>{ran.window_start}</dd>
+                <dt>To</dt>
+                <dd>{ran.window_end || 'the end of the data'}</dd>
+                <dt>Hops</dt>
+                <dd>{ran.max_in_hops} in · {ran.max_out_hops} out</dd>
+                <dt>Min amount</dt>
+                <dd>{ran.min_amount} BTC</dd>
+              </dl>
+            )}
+
             {/* What the query answered, which is not what the picture
                 shows: the roll-up can leave most of it out. The time
                 belongs to the query, not to how much of it ends up
