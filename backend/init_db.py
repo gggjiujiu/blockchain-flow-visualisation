@@ -6,6 +6,8 @@ from backend.config import DB_PATH
 # (register_existing_parquets) have no timings; derived stages (e.g.
 # 'ledger') have no download or file sizes. process_seconds is the stage's
 # own processing time: conversion for raw tables, build time for 'ledger'.
+# skipped_rows counts what the day's own files could not account for, so
+# an incomplete partition can be found later by asking, not by reading logs.
 CREATE_LOADED_PARTITIONS_SQL = """
 CREATE TABLE IF NOT EXISTS loaded_partitions (
     ledger_sid VARCHAR NOT NULL,
@@ -17,6 +19,7 @@ CREATE TABLE IF NOT EXISTS loaded_partitions (
     process_seconds DOUBLE,
     source_bytes BIGINT,
     parquet_bytes BIGINT,
+    skipped_rows BIGINT,
     PRIMARY KEY (ledger_sid, partition_date, table_name)
 );
 """

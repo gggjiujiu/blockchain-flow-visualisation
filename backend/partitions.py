@@ -33,15 +33,18 @@ def record_partition(
     process_seconds: float | None = None,
     source_bytes: int | None = None,
     parquet_bytes: int | None = None,
+    skipped_rows: int | None = None,
 ) -> None:
     conn.execute("""
         INSERT OR REPLACE INTO loaded_partitions (
             ledger_sid, partition_date, table_name, row_count, loaded_at,
-            download_seconds, process_seconds, source_bytes, parquet_bytes
+            download_seconds, process_seconds, source_bytes, parquet_bytes,
+            skipped_rows
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, [ledger_sid, target_date, table_name, row_count,
           # naive UTC: DuckDB would convert an aware datetime to the session's
           # local timezone before storing it in a TIMESTAMP column
           loaded_at or datetime.now(timezone.utc).replace(tzinfo=None),
-          download_seconds, process_seconds, source_bytes, parquet_bytes])
+          download_seconds, process_seconds, source_bytes, parquet_bytes,
+          skipped_rows])

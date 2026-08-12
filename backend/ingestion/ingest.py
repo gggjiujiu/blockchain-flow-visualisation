@@ -170,7 +170,7 @@ def main() -> None:
     if args.end < args.start:
         parser.error(f"end {args.end} is before start {args.start}")
 
-    setup_logging("ingest", args.verbose)
+    setup_logging("ingest", args.verbose, args.chain)
     ingest(args.chain, args.start, args.end)
 
 

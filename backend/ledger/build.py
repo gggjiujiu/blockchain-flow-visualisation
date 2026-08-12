@@ -145,9 +145,15 @@ def load_pending(
 
 def net_day_rows(
     conn: duckdb.DuckDBPyConnection, chain: ChainInfo, target_date: date
-) -> pa.Table:
+) -> tuple[pa.Table, int]:
     """Read one day's raw rows, net them per (address, token, tx) in Python,
-    and return them sorted by (address, token, block, tx order)."""
+    and return them sorted by (address, token, block, tx order), with a count
+    of the rows left out.
+
+    A transfer is dropped when the day's files cannot say which block it is
+    in, since there is nowhere to put it. Raising instead would lose every
+    day after this one, which is worse. The count comes back so the
+    partition can record how much it is missing."""
     paths = {t: parquet_path(chain, target_date, t) for t in RAW_TABLES}
     for path in paths.values():
         if not path.exists():
@@ -179,6 +185,7 @@ def net_day_rows(
 
     # (address, token, tx) -> [net, block_number, tx_index, block_timestamp]
     groups: dict[tuple[str, str, str], list] = {}
+    skipped = 0
     reader = conn.execute(select_sql).to_arrow_reader(_BATCH_ROWS)
     for batch in reader:
         columns = [batch.column(i).to_pylist() for i in range(batch.num_columns)]
@@ -188,10 +195,16 @@ def net_day_rows(
                     f"{tx_sid}: owner address is NULL; unexpected upstream data"
                 )
             if block_number is None or tx_index is None or ts is None:
-                raise RuntimeError(
-                    f"{tx_sid}: no block context after join; "
-                    f"day files for {target_date} are inconsistent"
-                )
+                # Which join failed is worth recording: tx_index comes from
+                # the transaction, the rest from the block.
+                skipped += 1
+                if tx_index is None:
+                    logger.debug("%s: %s has no transaction row, skipping",
+                                 target_date, tx_sid)
+                else:
+                    logger.debug("%s: %s is in a block the day's files do not "
+                                 "have, skipping", target_date, tx_sid)
+                continue
             value = -int(amount) if is_outflow else int(amount)
             key = (address, token, tx_sid)
             entry = groups.get(key)
@@ -204,6 +217,10 @@ def net_day_rows(
     # sorts rows by (address, token, block, tx order), rows of one group
     # all share the same sort key (one tx = one block position), and a
     # Python dict preserves first-insertion order.
+    if skipped:
+        logger.warning("%s: left out %d transfer row(s) that could not be "
+                       "placed in a block", target_date, skipped)
+
     ordered = list(groups.items())
     return pa.table(
         [
@@ -216,7 +233,7 @@ def net_day_rows(
             [entry[3] for _, entry in ordered],       # block_timestamp
         ],
         schema=_DAY_ROWS_SCHEMA,
-    )
+    ), skipped
 
 
 def load_day(
@@ -229,7 +246,7 @@ def load_day(
     inserts it twice."""
     
     started = time.monotonic()
-    day_rows = net_day_rows(conn, chain, target_date)
+    day_rows, skipped = net_day_rows(conn, chain, target_date)
 
     conn.register("ledger_day_rows", day_rows)
     try:
@@ -241,7 +258,8 @@ def load_day(
             FROM ledger_day_rows
         """, [target_date])
         record_partition(conn, chain.ledger_sid, target_date, "ledger", day_rows.num_rows,
-                         process_seconds=time.monotonic() - started)
+                         process_seconds=time.monotonic() - started,
+                         skipped_rows=skipped)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -270,7 +288,7 @@ def main() -> None:
                              "the log file keeps it either way")
     args = parser.parse_args()
 
-    setup_logging("ledger_build", args.verbose)
+    setup_logging("ledger", args.verbose, args.chain)
     chain = chains.get(args.chain)
     if chain.id != "bitcoin":
         # ETH netting must additionally deduct tx_fees from tx_signer rows,

@@ -21,15 +21,20 @@ _FORMAT = "%(asctime)s %(levelname)-7s %(message)s"
 _TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
-def setup_logging(name: str, verbose: bool = False) -> Path:
+def setup_logging(name: str, verbose: bool = False, chain: str | None = None) -> Path:
     """Start this run's log file, and write to the console too.
 
     The file keeps everything including DEBUG; the console shows INFO and up,
-    or everything when verbose. name prefixes the file and the start time
-    makes it unique, so runs never overwrite each other. The path is printed.
+    or everything when verbose. The path is printed.
+
+    A run's file goes in a folder of its own kind, chain first: one chain's
+    loading history can then be read without the other's in the way. The
+    file itself is named by the start time, which the folders already place,
+    so runs never overwrite each other.
     """
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    path = LOG_DIR / f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+    directory = LOG_DIR / name if chain is None else LOG_DIR / chain / name
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
 
     formatter = logging.Formatter(_FORMAT, datefmt=_TIME_FORMAT)
 
