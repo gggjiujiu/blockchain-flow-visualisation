@@ -89,12 +89,14 @@ def register_existing_parquets(
 
 def convert_day(
     conn: duckdb.DuckDBPyConnection,
-    downloads: list[tuple[Path, float]],
+    downloads: list[tuple[Path, float | None]],
     chain: ChainInfo,
     target_date: date,
 ) -> list[str]:
     """Convert the day's downloaded .csv.xz files ((path, download seconds)
-    pairs) and record each table with its timings and sizes."""
+    pairs) and record each table with its timings and sizes. A None for the
+    seconds means the file was already there and nothing was downloaded,
+    and is recorded as such rather than as a download that took no time."""
     converted = []
 
     for path, download_seconds in downloads:

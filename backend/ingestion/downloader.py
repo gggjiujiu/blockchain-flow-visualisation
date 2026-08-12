@@ -86,7 +86,12 @@ def filter_files(items: list[dict], tables: list[str]) -> list[dict]:
     return matched
 
 
-def download_file(token: str, chain: str, target_date: date, filename: str) -> Path:
+def download_file(
+    token: str, chain: str, target_date: date, filename: str
+) -> tuple[Path, bool]:
+    """The file, and whether it had to be fetched. A caller timing the
+    download needs to know, or a file that was already there looks like
+    an impossibly fast one."""
     dest_dir = TMP_DIR / chain / target_date.strftime("%Y/%m/%d")
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / filename
@@ -95,7 +100,7 @@ def download_file(token: str, chain: str, target_date: date, filename: str) -> P
     # existing file can be reused — e.g. a rerun after a failed conversion.
     if dest.exists():
         logger.debug("Already downloaded, skipping: %s", dest)
-        return dest
+        return dest, False
 
     url = (
         f"{BASE_URL}/api/raw/{chain}/unified"
@@ -119,7 +124,7 @@ def download_file(token: str, chain: str, target_date: date, filename: str) -> P
                     f.write(chunk)
             part.replace(dest)
             logger.debug("Downloaded: %s", dest)
-            return dest
+            return dest, True
         except _RETRYABLE_ERRORS as e:
             last_error = e
             logger.warning("Download failed (%s): %s", type(e).__name__, filename)
@@ -131,9 +136,10 @@ def download_file(token: str, chain: str, target_date: date, filename: str) -> P
 
 def download_day(
     token: str, chain: str, target_date: date, tables: list[str]
-) -> list[tuple[Path, float]]:
+) -> list[tuple[Path, float | None]]:
     """Download the day's matching files; returns (path, seconds) per file.
-    An already-present file is reused, so its time is near zero."""
+    A file that was already there is reused and its time comes back None:
+    nothing was downloaded, so there is no download to time."""
     items = list_files(token, chain, target_date)
     matched = filter_files(items, tables)
 
@@ -145,7 +151,7 @@ def download_day(
     for item in matched:
         logger.debug("Downloading: %s", item["name"])
         started = time.monotonic()
-        path = download_file(token, chain, target_date, item["name"])
-        downloaded.append((path, time.monotonic() - started))
+        path, fetched = download_file(token, chain, target_date, item["name"])
+        downloaded.append((path, time.monotonic() - started if fetched else None))
 
     return downloaded

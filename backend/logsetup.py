@@ -6,6 +6,7 @@ the run.
 """
 
 import logging
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -52,5 +53,24 @@ def setup_logging(name: str, verbose: bool = False) -> Path:
         logger.addHandler(to_file)
         logger.addHandler(to_console)
 
+    _log_crashes()
     print(f"Logging to {path}")
     return path
+
+
+def _log_crashes() -> None:
+    """Send a crash into the log file as well as to the console.
+
+    Python hands an uncaught exception straight to stderr without telling
+    logging, so a run that dies overnight leaves its reason nowhere near
+    the rest of its story. Ctrl-C is left alone: a deliberate stop is not
+    a crash and needs no traceback."""
+    def on_uncaught(kind, value, traceback):
+        if issubclass(kind, KeyboardInterrupt):
+            sys.__excepthook__(kind, value, traceback)
+            return
+        logging.getLogger("backend").critical(
+            "run died", exc_info=(kind, value, traceback)
+        )
+
+    sys.excepthook = on_uncaught

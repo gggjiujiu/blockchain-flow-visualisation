@@ -81,7 +81,7 @@ def ingest(chain_id: str, start_date: date, end_date: date) -> None:
             logger.debug("Processing %s / %s, pending tables: %s",
                          chain.ledger_sid, current_date, pending)
 
-            downloads: list[tuple[Path, float]] = []
+            downloads: list[tuple[Path, float | None]] = []
             converted: list[str] = []
             try:
                 downloads = download_day(token, chain.id, current_date, pending)
