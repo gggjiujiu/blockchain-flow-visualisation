@@ -6,7 +6,7 @@ from pathlib import Path
 import duckdb
 
 from backend import chains, db
-from backend.ingestion.downloader import download_day, get_token, parse_filename
+from backend.ingestion.downloader import Token, download_day, parse_filename
 from backend.ingestion.loader import convert_day, register_existing_parquets
 from backend.logsetup import setup_logging
 from backend.partitions import RAW_TABLES
@@ -59,7 +59,7 @@ def ingest(chain_id: str, start_date: date, end_date: date) -> None:
 
     with db.connect() as conn:
         loaded = get_loaded_partitions(conn, chain.ledger_sid, start_date, end_date)
-        token = get_token()
+        token = Token()
 
         skipped = 0
         current_date = start_date
