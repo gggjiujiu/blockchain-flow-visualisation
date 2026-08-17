@@ -18,7 +18,7 @@ import duckdb
 
 from backend import chains, db
 from backend.chains import ChainInfo
-from backend.engine.balance import find_replay_start, running_balance
+from backend.engine.balance import find_replay_start
 from backend.engine.datasource import PassbookEntry, fetch_passbook
 from backend.engine import inbound, outbound
 from backend.engine import methods
@@ -43,8 +43,7 @@ def replay_seed_window(
     """Read the seed's passbook and replay its window. The passbook comes
     back too, verify_window needs it to reconcile the deposits."""
     entries = fetch_passbook(conn, seed_address, token_sid, before_ts)
-    balances = running_balance(seed_address, entries)
-    replay_start = find_replay_start(entries, balances, window_start_ts)
+    replay_start = find_replay_start(seed_address, entries, window_start_ts)
     return entries, attribute_window(entries, replay_start, window_start_ts, drain)
 
 

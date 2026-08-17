@@ -23,7 +23,7 @@ from fractions import Fraction
 import duckdb
 
 from backend import db
-from backend.engine.balance import find_replay_start, running_balance
+from backend.engine.balance import find_replay_start
 from backend.engine import methods
 from backend.engine.datasource import PassbookEntry, fetch_bounded_passbook
 from backend.engine.queue_replay import Drain, attribute_outflow, trace_lot_forward
@@ -107,8 +107,7 @@ def trace_upstream(
             f"net spend {total_outflow} in {tx_sid}"
         )
 
-    balances = running_balance(payer_address, entries)
-    replay_start = find_replay_start(entries[:target_index], balances[:target_index])
+    replay_start = find_replay_start(payer_address, entries, end=target_index)
 
     sources = attribute_outflow(entries, replay_start, target_index, drain)
 
@@ -163,8 +162,7 @@ def trace_downstream(
 
     # The queue has to be rebuilt from a point where it was empty, or the
     # deposit's place in it, and so what gets spent first, would be guesswork.
-    before = entries[:target_index]
-    replay_start = find_replay_start(before, running_balance(address, before))
+    replay_start = find_replay_start(address, entries, end=target_index)
 
     ratio = Fraction(contribution, target.net)
     spent = [

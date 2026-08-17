@@ -20,7 +20,7 @@ import duckdb
 
 from backend import chains, db
 from backend.chains import ChainInfo
-from backend.engine.balance import find_replay_start, running_balance
+from backend.engine.balance import find_replay_start
 from backend.engine.counterparties import attribute_deposit
 from backend.engine.datasource import PassbookEntry, fetch_passbook, fetch_passbook_until
 from backend.timeutil import utc_day, window_bounds
@@ -352,8 +352,7 @@ def main() -> None:
                     f"closest earlier one is block {target.block_number}/{target.tx_index}"
                 )
 
-            balances = running_balance(args.address, entries)
-            replay_start = find_replay_start(entries[:target_index], balances[:target_index])
+            replay_start = find_replay_start(args.address, entries, end=target_index)
             breakdown = attribute_outflow(entries, replay_start, target_index, drain)
 
             print(f"Outflow at block {until_block}/{until_tx_index}: "
@@ -374,8 +373,7 @@ def main() -> None:
 
     with db.connect(read_only=True) as conn:
         entries = fetch_passbook(conn, args.address, args.token, before_ts)
-        balances = running_balance(args.address, entries)
-        replay_start = find_replay_start(entries, balances, window_start_ts)
+        replay_start = find_replay_start(args.address, entries, window_start_ts)
 
         result = attribute_window(entries, replay_start, window_start_ts, drain)
         print(f"Replay start: entry {replay_start}")

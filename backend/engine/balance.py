@@ -2,7 +2,9 @@
 
 - Pure functions over PassbookEntry lists; no SQL here.
 - Accumulating a balance below zero raises: spending money that never
-  arrived means the raw data is missing deposits.
+  arrived means the raw data is missing deposits. Both functions here
+  check it, so a caller that only wants the replay start does not have
+  to walk the passbook twice.
 - The replay start is the entry after the last balance==0 position
   before the window start; an address that never hit zero replays from
   its first entry (balance is implicitly zero before birth).
@@ -16,6 +18,16 @@ from backend.engine.datasource import PassbookEntry, fetch_passbook
 from backend.timeutil import midnight_utc, utc_day, window_end_bound
 
 
+def _negative_balance(
+    address_sid: str, index: int, entry: PassbookEntry, balance: int
+) -> RuntimeError:
+    return RuntimeError(
+        f"negative balance for {address_sid}: {balance} after entry {index} "
+        f"(block {entry.block_number}, tx {entry.tx_sid}, "
+        f"partition {entry.partition_date})"
+    )
+
+
 def running_balance(address_sid: str, entries: list[PassbookEntry]) -> list[int]:
     """Balance after each entry, in passbook order."""
     balances = []
@@ -23,30 +35,38 @@ def running_balance(address_sid: str, entries: list[PassbookEntry]) -> list[int]
     for i, entry in enumerate(entries):
         balance += entry.net
         if balance < 0:
-            raise RuntimeError(
-                f"negative balance for {address_sid}: {balance} after entry {i} "
-                f"(block {entry.block_number}, tx {entry.tx_sid}, "
-                f"partition {entry.partition_date})"
-            )
+            raise _negative_balance(address_sid, i, entry, balance)
         balances.append(balance)
     return balances
 
 
 def find_replay_start(
+    address_sid: str,
     entries: list[PassbookEntry],
-    balances: list[int],
     window_start_ts: int | None = None,
+    end: int | None = None,
 ) -> int:
     """Index of the first entry the queue replay must process.
 
-    Scans entries before window_start_ts (all entries when None) and
-    returns the index right after the last balance==0 position; 0 when
-    the balance never hit zero in that stretch."""
+    Returns the index right after the last balance==0 position, or 0 when
+    the balance never hit zero. Only entries the replay may skip can
+    supply that position: those before window_start_ts, and those before
+    index `end`. Callers give one or the other, whichever way they know
+    where the part being explained begins.
+
+    The whole passbook is still walked, because the balance check must
+    cover the entries past that boundary too."""
     start = 0
-    for i, (entry, balance) in enumerate(zip(entries, balances)):
-        if window_start_ts is not None and entry.block_timestamp >= window_start_ts:
-            break
-        if balance == 0:
+    balance = 0
+    for i, entry in enumerate(entries):
+        balance += entry.net
+        if balance < 0:
+            raise _negative_balance(address_sid, i, entry, balance)
+        skippable = (
+            (end is None or i < end)
+            and (window_start_ts is None or entry.block_timestamp < window_start_ts)
+        )
+        if skippable and balance == 0:
             start = i + 1
     return start
 
@@ -94,7 +114,7 @@ def main() -> None:
     with db.connect(read_only=True) as conn:
         entries = fetch_passbook(conn, args.address, args.token, before_ts)
     balances = running_balance(args.address, entries)
-    replay_start = find_replay_start(entries, balances, window_ts)
+    replay_start = find_replay_start(args.address, entries, window_ts)
     print_balances(args.address, entries, balances, replay_start)
 
 
