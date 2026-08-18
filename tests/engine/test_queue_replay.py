@@ -21,15 +21,15 @@ def test_full_from_first_lot(make_entry):
     # queue [tx0:2, tx1:3], outflow -2 exactly drains the oldest lot
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -2)]
     assert attribute_outflow(entries, 0, 2, drain_fifo) == [
-        AttributedSource("tx0", DAY, 0, 0, 0, 2),
+        AttributedSource("tx0", DAY, 0, 0, 0, 0, 2),
     ]
 
 
 def test_split_across_two_lots(make_entry):
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -4)]
     assert attribute_outflow(entries, 0, 2, drain_fifo) == [
-        AttributedSource("tx0", DAY, 0, 0, 0, 2),
-        AttributedSource("tx1", DAY, 1, 0, 100, 2),
+        AttributedSource("tx0", DAY, 0, 0, 0, 0, 2),
+        AttributedSource("tx1", DAY, 1, 0, 0, 100, 2),
     ]
 
 
@@ -38,15 +38,15 @@ def test_lifo_spends_the_newest_lot_first(make_entry):
     # disagree completely about where the money came from
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -2)]
     assert attribute_outflow(entries, 0, 2, drain_lifo) == [
-        AttributedSource("tx1", DAY, 1, 0, 100, 2),
+        AttributedSource("tx1", DAY, 1, 0, 0, 100, 2),
     ]
 
 
 def test_lifo_splits_across_two_lots_from_the_back(make_entry):
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -4)]
     assert attribute_outflow(entries, 0, 2, drain_lifo) == [
-        AttributedSource("tx1", DAY, 1, 0, 100, 3),
-        AttributedSource("tx0", DAY, 0, 0, 0, 1),
+        AttributedSource("tx1", DAY, 1, 0, 0, 100, 3),
+        AttributedSource("tx0", DAY, 0, 0, 0, 0, 1),
     ]
 
 
@@ -56,22 +56,22 @@ def test_lifo_leaves_the_oldest_deposit_sitting_in_the_queue(make_entry):
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -3)]
     result = attribute_window(entries, 0, 0, drain_lifo)
 
-    assert result.outflows == [(entries[2], [AttributedSource("tx1", DAY, 1, 0, 100, 3)])]
-    assert result.final_queue == [QueueLot("tx0", DAY, 0, 0, 0, 2, 2)]
+    assert result.outflows == [(entries[2], [AttributedSource("tx1", DAY, 1, 0, 0, 100, 3)])]
+    assert result.final_queue == [QueueLot("tx0", DAY, 0, 0, 0, 0, 2, 2)]
 
 
 def test_outflow_after_zero_point_attributes_to_oldest_deposit(make_entry):
     # +1(zero) +2 +3 -1 -> replay from index 1, outflow attributed to the +2
     entries = [make_entry(0, 1), make_entry(1, 2), make_entry(2, 3), make_entry(3, -1)]
     assert attribute_outflow(entries, 1, 3, drain_fifo) == [
-        AttributedSource("tx1", DAY, 1, 0, 100, 1),
+        AttributedSource("tx1", DAY, 1, 0, 0, 100, 1),
     ]
 
 
 def test_exact_drain_removes_lot(make_entry):
     entries = [make_entry(0, 2), make_entry(1, 3), make_entry(2, -2), make_entry(3, -3)]
     assert attribute_outflow(entries, 0, 3, drain_fifo) == [
-        AttributedSource("tx1", DAY, 1, 0, 100, 3),
+        AttributedSource("tx1", DAY, 1, 0, 0, 100, 3),
     ]
 
 
@@ -109,8 +109,8 @@ def test_window_interleaved_deposits_and_outflows(make_entry):
     entries = [make_entry(0, 1), make_entry(1, -1), make_entry(2, 1), make_entry(3, -1)]
     result = attribute_window(entries, 0, 0, drain_fifo)
     assert result.outflows == [
-        (entries[1], [AttributedSource("tx0", DAY, 0, 0, 0, 1)]),
-        (entries[3], [AttributedSource("tx2", DAY, 2, 0, 200, 1)]),
+        (entries[1], [AttributedSource("tx0", DAY, 0, 0, 0, 0, 1)]),
+        (entries[3], [AttributedSource("tx2", DAY, 2, 0, 0, 200, 1)]),
     ]
     assert result.final_queue == []
 
@@ -121,7 +121,7 @@ def test_window_pre_window_outflow_drains_silently(make_entry):
     entries = [make_entry(0, 2), make_entry(1, -2), make_entry(2, 3), make_entry(3, -1)]
     result = attribute_window(entries, 0, 200, drain_fifo)
     assert result.outflows == [
-        (entries[3], [AttributedSource("tx2", DAY, 2, 0, 200, 1)]),
+        (entries[3], [AttributedSource("tx2", DAY, 2, 0, 0, 200, 1)]),
     ]
 
 
@@ -130,8 +130,8 @@ def test_window_outflow_splits_across_lots(make_entry):
     result = attribute_window(entries, 0, 0, drain_fifo)
     assert result.outflows == [
         (entries[2], [
-            AttributedSource("tx0", DAY, 0, 0, 0, 2),
-            AttributedSource("tx1", DAY, 1, 0, 100, 2),
+            AttributedSource("tx0", DAY, 0, 0, 0, 0, 2),
+            AttributedSource("tx1", DAY, 1, 0, 0, 100, 2),
         ]),
     ]
 
@@ -140,11 +140,11 @@ def test_window_two_outflows_share_one_lot(make_entry):
     entries = [make_entry(0, 5), make_entry(1, -2), make_entry(2, -2)]
     result = attribute_window(entries, 0, 0, drain_fifo)
     assert result.outflows == [
-        (entries[1], [AttributedSource("tx0", DAY, 0, 0, 0, 2)]),
-        (entries[2], [AttributedSource("tx0", DAY, 0, 0, 0, 2)]),
+        (entries[1], [AttributedSource("tx0", DAY, 0, 0, 0, 0, 2)]),
+        (entries[2], [AttributedSource("tx0", DAY, 0, 0, 0, 0, 2)]),
     ]
     # tx0 deposited 5, two outflows took 2 each, 1 left in the queue
-    assert result.final_queue == [QueueLot("tx0", DAY, 0, 0, 0, 5, 1)]
+    assert result.final_queue == [QueueLot("tx0", DAY, 0, 0, 0, 0, 5, 1)]
 
 
 def test_window_no_outflows_returns_empty(make_entry):
@@ -153,8 +153,8 @@ def test_window_no_outflows_returns_empty(make_entry):
     result = attribute_window(entries, 0, 0, drain_fifo)
     assert result.outflows == []
     assert result.final_queue == [
-        QueueLot("tx0", DAY, 0, 0, 0, 2, 2),
-        QueueLot("tx1", DAY, 1, 0, 100, 3, 3),
+        QueueLot("tx0", DAY, 0, 0, 0, 0, 2, 2),
+        QueueLot("tx1", DAY, 1, 0, 0, 100, 3, 3),
     ]
 
 
@@ -164,7 +164,7 @@ def test_window_respects_replay_start(make_entry):
     entries = [make_entry(0, 9), make_entry(1, 2), make_entry(2, -1)]
     result = attribute_window(entries, 1, 0, drain_fifo)
     assert result.outflows == [
-        (entries[2], [AttributedSource("tx1", DAY, 1, 0, 100, 1)]),
+        (entries[2], [AttributedSource("tx1", DAY, 1, 0, 0, 100, 1)]),
     ]
 
 
@@ -174,9 +174,21 @@ def test_window_final_queue_marks_partly_spent_and_untouched(make_entry):
     entries = [make_entry(0, 5), make_entry(1, -4), make_entry(2, 2)]
     result = attribute_window(entries, 0, 0, drain_fifo)
     assert result.final_queue == [
-        QueueLot("tx0", DAY, 0, 0, 0, 5, 1),
-        QueueLot("tx2", DAY, 2, 0, 200, 2, 2),
+        QueueLot("tx0", DAY, 0, 0, 0, 0, 5, 1),
+        QueueLot("tx2", DAY, 2, 0, 0, 200, 2, 2),
     ]
+
+
+def test_the_pair_index_survives_the_queue(make_entry):
+    # a deposit's place inside its transaction has to reach the breakdown
+    # and the leftover queue, or two transfers of one transaction cannot
+    # be told apart afterwards
+    entries = [make_entry(0, 5, pair=7), make_entry(1, 4, pair=2), make_entry(2, -5)]
+    result = attribute_window(entries, 0, window_start_ts=0, drain=drain_fifo)
+
+    [(_, breakdown)] = result.outflows
+    assert [source.pair_index for source in breakdown] == [7]
+    assert [lot.pair_index for lot in result.final_queue] == [2]
 
 
 def test_harvest_keeps_only_in_window_lots(make_entry):
@@ -186,8 +198,8 @@ def test_harvest_keeps_only_in_window_lots(make_entry):
                make_entry(2, 2), make_entry(3, 1)]
     result = attribute_window(entries, 0, 200, drain_fifo)
     assert harvest_residuals(result.final_queue, 200) == [
-        QueueLot("tx2", DAY, 2, 0, 200, 2, 2),
-        QueueLot("tx3", DAY, 3, 0, 300, 1, 1),
+        QueueLot("tx2", DAY, 2, 0, 0, 200, 2, 2),
+        QueueLot("tx3", DAY, 3, 0, 0, 300, 1, 1),
     ]
 
 
@@ -229,7 +241,7 @@ def test_verify_window_reports_a_deposit_that_does_not_add_up(make_entry):
     # a doctored result: the residual lot lost 1 unit that no outflow took
     entries = [make_entry(0, 6), make_entry(1, -2)]
     result = attribute_window(entries, 0, 0, drain_fifo)
-    short = QueueLot("tx0", DAY, 0, 0, 0, 6, 3)
+    short = QueueLot("tx0", DAY, 0, 0, 0, 0, 6, 3)
     tampered = WindowAttribution(result.outflows, [short])
 
     assert verify_window(entries, 0, tampered) == [

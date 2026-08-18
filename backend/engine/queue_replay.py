@@ -33,7 +33,9 @@ class QueueLot:
     (block_number, tx_index) is where the transaction sits on the chain,
     so every participant's ledger row for it carries the same pair. A
     later recursive hop reuses it to find a payer's own passbook position
-    instead of querying for it.
+    instead of querying for it. pair_index says which transfer of that
+    transaction the deposit was, so two deposits from one transaction stay
+    apart.
     block_timestamp: whether the deposit is inside the query window.
     deposited vs remaining: how much of the lot is left, so a partly
     drained lot can be told from an untouched one."""
@@ -41,9 +43,19 @@ class QueueLot:
     partition_date: date
     block_number: int
     tx_index: int
+    pair_index: int
     block_timestamp: int
     deposited: int
     remaining: int
+
+
+def _lot(entry: PassbookEntry) -> QueueLot:
+    """A fresh lot for a deposit, holding all of it."""
+    return QueueLot(
+        entry.tx_sid, entry.partition_date, entry.block_number,
+        entry.tx_index, entry.pair_index, entry.block_timestamp,
+        entry.net, entry.net,
+    )
 
 
 @dataclass(frozen=True)
@@ -53,6 +65,7 @@ class AttributedSource:
     partition_date: date
     block_number: int
     tx_index: int
+    pair_index: int
     block_timestamp: int
     amount: int
 
@@ -88,11 +101,7 @@ def replay(
     queue: list[QueueLot] = []
     for entry in entries[replay_start:target_index]:
         if entry.net > 0:
-            queue.append(QueueLot(
-                entry.tx_sid, entry.partition_date,
-                entry.block_number, entry.tx_index,
-                entry.block_timestamp, entry.net, entry.net,
-            ))
+            queue.append(_lot(entry))
         else:
             drain(queue, -entry.net)
     return queue
@@ -117,11 +126,7 @@ def attribute_window(
     results: list[tuple[PassbookEntry, list[AttributedSource]]] = []
     for entry in entries[replay_start:]:
         if entry.net > 0:
-            queue.append(QueueLot(
-                entry.tx_sid, entry.partition_date,
-                entry.block_number, entry.tx_index,
-                entry.block_timestamp, entry.net, entry.net,
-            ))
+            queue.append(_lot(entry))
         elif entry.net < 0:
             breakdown = drain(queue, -entry.net)
             if entry.block_timestamp >= window_start_ts:
@@ -147,11 +152,7 @@ def trace_lot_forward(
 
     for entry in entries[replay_start:]:
         if entry.net > 0:
-            queue.append(QueueLot(
-                entry.tx_sid, entry.partition_date,
-                entry.block_number, entry.tx_index,
-                entry.block_timestamp, entry.net, entry.net,
-            ))
+            queue.append(_lot(entry))
             if entry.tx_sid == tx_sid:
                 deposited = entry.net
         elif entry.net < 0:

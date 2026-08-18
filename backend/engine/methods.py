@@ -37,7 +37,7 @@ def _take_from_one_end(
         remaining -= taken
         breakdown.append(AttributedSource(
             lot.tx_sid, lot.partition_date, lot.block_number, lot.tx_index,
-            lot.block_timestamp, taken
+            lot.pair_index, lot.block_timestamp, taken
         ))
         if lot.remaining == 0:
             queue.pop(end)

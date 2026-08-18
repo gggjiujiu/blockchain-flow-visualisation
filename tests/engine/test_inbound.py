@@ -82,12 +82,12 @@ def test_seed_deposits_from_outflows_and_residuals(make_entry):
     outflow = make_entry(9, -5)
     window = WindowAttribution(
         outflows=[(outflow, [
-            AttributedSource("tx0", DAY, 0, 0, 0, 3),
-            AttributedSource("tx1", DAY, 1, 0, 100, 2),
+            AttributedSource("tx0", DAY, 0, 0, 0, 0, 3),
+            AttributedSource("tx1", DAY, 1, 0, 0, 100, 2),
         ])],
         final_queue=[
-            QueueLot("tx1", DAY, 1, 0, 100, 5, 3),
-            QueueLot("tx2", DAY, 2, 0, 200, 4, 4),
+            QueueLot("tx1", DAY, 1, 0, 0, 100, 5, 3),
+            QueueLot("tx2", DAY, 2, 0, 0, 200, 4, 4),
         ],
     )
     roots = seed_deposits(window, "A", window_start_ts=0)
@@ -104,7 +104,7 @@ def test_seed_deposits_from_outflows_and_residuals(make_entry):
 def test_seed_deposits_drops_pre_window_lots(make_entry):
     window = WindowAttribution(
         outflows=[],
-        final_queue=[QueueLot("tx0", DAY, 0, 0, 100, 4, 4)],
+        final_queue=[QueueLot("tx0", DAY, 0, 0, 0, 100, 4, 4)],
     )
     assert seed_deposits(window, "A", window_start_ts=200) == []
 

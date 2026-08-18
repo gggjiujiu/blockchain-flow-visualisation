@@ -88,10 +88,10 @@ def test_seed_spends_one_per_in_window_outflow(make_entry):
     # is the whole net spend of each outflow
     window = WindowAttribution(
         outflows=[
-            (make_entry(9, -5), [AttributedSource("tx0", DAY, 0, 0, 0, 5)]),
-            (make_entry(12, -3), [AttributedSource("tx1", DAY, 1, 0, 100, 3)]),
+            (make_entry(9, -5), [AttributedSource("tx0", DAY, 0, 0, 0, 0, 5)]),
+            (make_entry(12, -3), [AttributedSource("tx1", DAY, 1, 0, 0, 100, 3)]),
         ],
-        final_queue=[QueueLot("tx2", DAY, 2, 0, 200, 4, 4)],
+        final_queue=[QueueLot("tx2", DAY, 2, 0, 0, 200, 4, 4)],
     )
     spends = seed_spends(window, "A")
 
@@ -106,7 +106,7 @@ def test_seed_spends_without_outflows_is_empty():
     # a window that only took money in has nothing to follow onward
     window = WindowAttribution(
         outflows=[],
-        final_queue=[QueueLot("tx0", DAY, 0, 0, 100, 4, 4)],
+        final_queue=[QueueLot("tx0", DAY, 0, 0, 0, 100, 4, 4)],
     )
     assert seed_spends(window, "A") == []
 
