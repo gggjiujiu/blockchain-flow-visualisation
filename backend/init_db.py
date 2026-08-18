@@ -1,4 +1,4 @@
-from backend import db
+from backend import chains, db
 from backend.config import DB_PATH
 
 
@@ -46,17 +46,20 @@ CREATE TABLE IF NOT EXISTS transfer_event (
 """
 
 
-# Passbook table, shared by all chains. One row per (address, token,
-# transaction): the address's net amount, stamped with block height, tx order
-# and timestamp. Amounts are VARCHAR — arithmetic happens in Python only.
-# No PK by design (same rationale as transfer_event). Chain is identified by
-# the address_sid/tx_sid prefix, so there is no chain column either.
+# One address's passbook: every move of one token in and out, in order. One
+# table per chain, same columns, so the engine reads both the same way.
+# pair_index pairs up the sender's row and the receiver's row of one transfer
+# inside an Ethereum transaction, which can hold several transfers. Bitcoin
+# nets a transaction into a single row and has no use for it, so it is 0.
+# Amounts are VARCHAR because they outgrow every numeric type; arithmetic
+# happens in Python. No primary key: it would only slow the daily loading down.
 CREATE_LEDGER_SQL = """
-CREATE TABLE IF NOT EXISTS ledger (
+CREATE TABLE IF NOT EXISTS {table} (
     address_sid     VARCHAR NOT NULL,
     token_sid       VARCHAR NOT NULL,
     block_number    INTEGER NOT NULL,
     tx_index        INTEGER NOT NULL,
+    pair_index      INTEGER NOT NULL,
     tx_sid          VARCHAR NOT NULL,
     net_amount      VARCHAR NOT NULL,
     block_timestamp BIGINT  NOT NULL,
@@ -71,7 +74,11 @@ def init_db() -> None:
     with db.connect() as conn:
         conn.execute(CREATE_LOADED_PARTITIONS_SQL)
         conn.execute(CREATE_TRANSFER_EVENT_SQL)
-        conn.execute(CREATE_LEDGER_SQL)
+
+        for chain_id in chains.all_ids():
+            chain = chains.get(chain_id)
+            conn.execute(f"CREATE SCHEMA IF NOT EXISTS {chain.id}")
+            conn.execute(CREATE_LEDGER_SQL.format(table=chain.ledger_table))
 
         tables = conn.execute("""
             SELECT table_schema, table_name FROM information_schema.tables

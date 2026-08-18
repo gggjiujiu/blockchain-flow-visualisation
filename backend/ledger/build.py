@@ -1,7 +1,10 @@
-"""Load raw daily parquets into the shared passbook table (ledger).
+"""Load raw daily parquets into a chain's passbook table (<chain>.ledger).
 
-- Per-day flow: join the three raw tables, net rows per (address, token,
-  tx), insert sorted by address for fast per-address queries.
+- Per-day flow: join the three raw tables, turn them into passbook rows,
+  insert sorted by address for fast per-address queries.
+- What a row is depends on the chain: Bitcoin nets everything one address
+  moved in a transaction into a single row, Ethereum keeps every ERC-20
+  transfer as a row of its own.
 - The insert and its progress record commit in one transaction, so
   reruns never double-load a day.
 - Amounts stay VARCHAR end to end; all arithmetic uses Python ints.
@@ -11,6 +14,7 @@ import argparse
 import logging
 import time
 from datetime import date, timedelta
+from pathlib import Path
 
 import duckdb
 import pyarrow as pa
@@ -29,6 +33,7 @@ _DAY_ROWS_SCHEMA = pa.schema([
     ("token_sid", pa.string()),
     ("block_number", pa.int32()),
     ("tx_index", pa.int32()),
+    ("pair_index", pa.int32()),
     ("tx_sid", pa.string()),
     ("net_amount", pa.string()),
     ("block_timestamp", pa.int64()),
@@ -143,6 +148,16 @@ def load_pending(
                 total, len(dates), len(incomplete), len(done))
 
 
+def _day_paths(chain: ChainInfo, target_date: date) -> dict[str, Path]:
+    """The day's three raw parquet paths, by table name. Raises when one of
+    them is not there, since a day can only be built from all three."""
+    paths = {t: parquet_path(chain, target_date, t) for t in RAW_TABLES}
+    for path in paths.values():
+        if not path.exists():
+            raise FileNotFoundError(f"missing parquet, run ingest first: {path}")
+    return paths
+
+
 def net_day_rows(
     conn: duckdb.DuckDBPyConnection, chain: ChainInfo, target_date: date
 ) -> tuple[pa.Table, int]:
@@ -154,17 +169,14 @@ def net_day_rows(
     in, since there is nowhere to put it. Raising instead would lose every
     day after this one, which is worse. The count comes back so the
     partition can record how much it is missing."""
-    paths = {t: parquet_path(chain, target_date, t) for t in RAW_TABLES}
-    for path in paths.values():
-        if not path.exists():
-            raise FileNotFoundError(f"missing parquet, run ingest first: {path}")
+    paths = _day_paths(chain, target_date)
 
-    # SQL does joins and row ownership only — no amount arithmetic here.
+    # SQL does joins and row ownership only, no amount arithmetic here.
     # The owner address should never be NULL: a mint row's owner is its
     # receiver, a burn row's owner is its spender, and outputs with no
     # address (e.g. OP_RETURN) never appear in the upstream files at all.
-    # So a NULL owner means broken data — the loop below raises instead
-    # of silently dropping the row.
+    # So a NULL owner means broken data and the loop below raises rather
+    # than silently dropping the row.
     select_sql = f"""
         SELECT
             CASE WHEN tt.category IN ('withdrawal', 'burn')
@@ -218,8 +230,8 @@ def net_day_rows(
     # all share the same sort key (one tx = one block position), and a
     # Python dict preserves first-insertion order.
     if skipped:
-        logger.warning("%s: left out %d transfer row(s) that could not be "
-                       "placed in a block", target_date, skipped)
+        logger.warning("%s: left out %d transfer row(s) the day's files have "
+                       "no transaction or block for", target_date, skipped)
 
     ordered = list(groups.items())
     return pa.table(
@@ -228,12 +240,82 @@ def net_day_rows(
             [key[1] for key, _ in ordered],           # token_sid
             [entry[1] for _, entry in ordered],       # block_number
             [entry[2] for _, entry in ordered],       # tx_index
+            [0] * len(ordered),                       # pair_index
             [key[2] for key, _ in ordered],           # tx_sid
             [str(entry[0]) for _, entry in ordered],  # net_amount
             [entry[3] for _, entry in ordered],       # block_timestamp
         ],
         schema=_DAY_ROWS_SCHEMA,
     ), skipped
+
+
+def transfer_day_rows(
+    conn: duckdb.DuckDBPyConnection, chain: ChainInfo, target_date: date
+) -> tuple[pa.Table, int]:
+    """Read one day's raw rows as one passbook row per ERC-20 transfer,
+    sorted by (address, token, block, tx order, pair), with a count of the
+    rows left out.
+
+    A row is left out when the day's files have no transaction or block for
+    it, or when it names no owner address to file it under.
+    """
+    paths = _day_paths(chain, target_date)
+
+    # The day's ERC-20 rows in passbook shape, still including the ones that
+    # cannot be placed, so the query below can count them. pair_index is
+    # halved because upstream numbers the two halves of one transfer 2i and
+    # 2i+1: the withdrawal from the sender and the deposit to the receiver.
+    erc20_rows = f"""
+        SELECT
+            CASE WHEN tt.category IN ('withdrawal', 'burn')
+                 THEN tt.spender_address_sid
+                 ELSE tt.receiver_address_sid END AS address_sid,
+            tt.transfer_sid,
+            tt.token_sid,
+            CAST(b.block_number AS INTEGER) AS block_number,
+            CAST(tx.tx_index AS INTEGER) AS tx_index,
+            CAST(tt.transfer_index // 2 AS INTEGER) AS pair_index,
+            tt.tx_sid,
+            CASE WHEN tt.category IN ('withdrawal', 'burn')
+                 THEN '-' || tt.amount
+                 ELSE tt.amount END AS net_amount,
+            b."timestamp" AS block_timestamp
+        FROM read_parquet('{paths["token_transfer"]}') tt
+        LEFT JOIN read_parquet('{paths["transaction"]}') tx ON tt.tx_sid = tx.tx_sid
+        LEFT JOIN read_parquet('{paths["block"]}') b ON tx.block_sid = b.block_sid
+        WHERE len(str_split(tt.token_sid, '_')) = 2
+          AND str_split(tt.token_sid, '_')[2] <> 'native'
+    """
+    unplaceable = ("block_number IS NULL OR tx_index IS NULL"
+                   " OR block_timestamp IS NULL")
+    unusable = f"address_sid IS NULL OR {unplaceable}"
+
+    # The two reasons are reported separately, and may overlap; only the
+    # total is recorded, since that is the number of rows actually left out.
+    skipped, unplaced, no_owner = conn.execute(f"""
+        SELECT count(*) FILTER (WHERE {unusable}),
+               count(*) FILTER (WHERE {unplaceable}),
+               list(transfer_sid) FILTER (WHERE address_sid IS NULL)
+        FROM ({erc20_rows})
+    """).fetchall()[0]
+
+    if unplaced:
+        logger.warning("%s: left out %d transfer row(s) the day's files have "
+                       "no transaction or block for", target_date, unplaced)
+    if no_owner:
+        # Named one by one, since these are rare enough to go and look at.
+        logger.warning("%s: left out %d transfer row(s) with no owner "
+                       "address: %s", target_date, len(no_owner),
+                       ", ".join(no_owner[:5]))
+
+    day_rows = conn.execute(f"""
+        SELECT address_sid, token_sid, block_number, tx_index, pair_index,
+               tx_sid, net_amount, block_timestamp
+        FROM ({erc20_rows})
+        WHERE NOT ({unusable})
+        ORDER BY address_sid, token_sid, block_number, tx_index, pair_index
+    """).to_arrow_table()
+    return day_rows, skipped
 
 
 def load_day(
@@ -246,15 +328,16 @@ def load_day(
     inserts it twice."""
     
     started = time.monotonic()
-    day_rows, skipped = net_day_rows(conn, chain, target_date)
+    build_rows = net_day_rows if chain.netted else transfer_day_rows
+    day_rows, skipped = build_rows(conn, chain, target_date)
 
     conn.register("ledger_day_rows", day_rows)
     try:
         conn.execute("BEGIN TRANSACTION")
-        conn.execute("""
-            INSERT INTO ledger
-            SELECT address_sid, token_sid, block_number, tx_index, tx_sid,
-                   net_amount, block_timestamp, ? AS partition_date
+        conn.execute(f"""
+            INSERT INTO {chain.ledger_table}
+            SELECT address_sid, token_sid, block_number, tx_index, pair_index,
+                   tx_sid, net_amount, block_timestamp, ? AS partition_date
             FROM ledger_day_rows
         """, [target_date])
         record_partition(conn, chain.ledger_sid, target_date, "ledger", day_rows.num_rows,
@@ -290,10 +373,6 @@ def main() -> None:
 
     setup_logging("ledger", args.verbose, args.chain)
     chain = chains.get(args.chain)
-    if chain.id != "bitcoin":
-        # ETH netting must additionally deduct tx_fees from tx_signer rows,
-        # or balances stay inflated and zero-balance points come out wrong.
-        raise NotImplementedError("only bitcoin is supported so far")
 
     if args.start is not None and args.end is not None and args.end < args.start:
         parser.error(f"end {args.end} is before start {args.start}")

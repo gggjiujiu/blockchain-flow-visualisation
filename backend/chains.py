@@ -13,6 +13,14 @@ class ChainInfo:
     sid_prefix: str  # address/tx SID prefix (tx_sid = "<sid_prefix>_<tx_hash>");
                      # note token SIDs use ledger_sid as prefix instead
     unit_scale: int  # smallest units in one coin: 1 BTC is 100_000_000 satoshi.
+    netted: bool     # whether a ledger row is a whole transaction's net amount
+                     # (Bitcoin) or one single transfer (Ethereum)
+
+    @property
+    def ledger_table(self) -> str:
+        """Where this chain's passbook lives: one table per chain, each in a
+        schema named after the chain."""
+        return f"{self.id}.ledger"
 
     def address_sid(self, address: str) -> str:
         """Turn a plain address into the form the data uses: all lower
@@ -25,9 +33,9 @@ class ChainInfo:
 
 _REGISTRY: dict[str, ChainInfo] = {
     "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet",
-                          sid_prefix="1", unit_scale=10**18),
+                          sid_prefix="1", unit_scale=10**18, netted=False),
     "bitcoin": ChainInfo(id="bitcoin", ledger_sid="bitcoin-mainnet",
-                         sid_prefix="0", unit_scale=10**8),
+                         sid_prefix="0", unit_scale=10**8, netted=True),
 }
 
 
