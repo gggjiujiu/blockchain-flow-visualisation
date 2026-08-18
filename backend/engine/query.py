@@ -34,6 +34,7 @@ from backend.timeutil import utc_time, window_bounds
 
 def replay_seed_window(
     conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
     seed_address: str,
     window_start_ts: int,
     drain: Drain,
@@ -42,7 +43,7 @@ def replay_seed_window(
 ) -> tuple[list[PassbookEntry], WindowAttribution]:
     """Read the seed's passbook and replay its window. The passbook comes
     back too, verify_window needs it to reconcile the deposits."""
-    entries = fetch_passbook(conn, seed_address, token_sid, before_ts)
+    entries = fetch_passbook(conn, chain, seed_address, token_sid, before_ts)
     replay_start = find_replay_start(seed_address, entries, window_start_ts)
     return entries, attribute_window(entries, replay_start, window_start_ts, drain)
 
@@ -85,7 +86,7 @@ def build_edges(
     if limits.max_in_hops <= 0 and limits.max_out_hops <= 0:
         return []
     _, window = replay_seed_window(
-        conn, seed_address, window_start_ts, drain, before_ts, token_sid
+        conn, chain, seed_address, window_start_ts, drain, before_ts, token_sid
     )
     return trace(conn, chain, seed_address, window, window_start_ts, drain,
                  before_ts, token_sid, limits)
@@ -152,7 +153,7 @@ def main() -> None:
         # The replay is done here rather than through build_edges: the
         # reconciliation below needs the passbook it read.
         entries, window = replay_seed_window(
-            conn, args.address, window_start_ts, drain, before_ts, args.token
+            conn, chain, args.address, window_start_ts, drain, before_ts, args.token
         )
         edges = trace(conn, chain, args.address, window, window_start_ts, drain,
                       before_ts, args.token, limits)

@@ -117,7 +117,7 @@ def expand(
                 # last zero, so this read is not bounded by the deposit's
                 # position the way the inbound side's is.
                 entries = fetch_bounded_passbook(
-                    conn, recipient, limits.max_passbook_rows, token_sid,
+                    conn, chain, recipient, limits.max_passbook_rows, token_sid,
                     before_ts=before_ts,
                 )
                 if entries is None:

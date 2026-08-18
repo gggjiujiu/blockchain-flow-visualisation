@@ -55,7 +55,7 @@ def stub(monkeypatch):
                 for recipient, weight in weights
             ]
 
-        def fake_fetch_bounded_passbook(conn, address, max_rows, token_sid=None,
+        def fake_fetch_bounded_passbook(conn, chain, address, max_rows, token_sid=None,
                                         until_block=None, until_tx_index=None,
                                         before_ts=None):
             length = rows.get(address, 1)

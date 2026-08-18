@@ -138,7 +138,7 @@ def expand(
                 # One bounded read answers both questions: too big to
                 # follow, or here is the passbook to replay.
                 entries = fetch_bounded_passbook(
-                    conn, payer, limits.max_passbook_rows, token_sid,
+                    conn, chain, payer, limits.max_passbook_rows, token_sid,
                     until_block=deposit.block_number,
                     until_tx_index=deposit.tx_index,
                 )

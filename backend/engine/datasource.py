@@ -13,7 +13,8 @@ from datetime import date
 
 import duckdb
 
-from backend import db
+from backend import chains, db
+from backend.chains import ChainInfo
 from backend.timeutil import midnight_utc, utc_day
 
 
@@ -30,19 +31,20 @@ class PassbookEntry:
 
 def fetch_passbook(
     conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
     address_sid: str,
     token_sid: str | None = None,
     before_ts: int | None = None,
 ) -> list[PassbookEntry]:
     """The address's history, sorted by (block, tx order).
     token_sid narrows to one token (needed on multi-token chains).
-    before_ts (exclusive) leaves out entries at or after that timestamp —
+    before_ts (exclusive) leaves out entries at or after that timestamp,
     e.g. a query window's end, since inbound tracing never needs anything
     beyond it."""
-    rows = conn.execute("""
+    rows = conn.execute(f"""
         SELECT block_number, tx_index, tx_sid, net_amount,
                block_timestamp, partition_date
-        FROM ledger
+        FROM {chain.ledger_table}
         WHERE address_sid = ?
           AND token_sid = COALESCE(?, token_sid)
           AND (? IS NULL OR block_timestamp < ?)
@@ -54,16 +56,17 @@ def fetch_passbook(
 
 def fetch_passbook_until(
     conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
     address_sid: str,
     until_block: int,
     until_tx_index: int,
     token_sid: str | None = None,
 ) -> list[PassbookEntry]:
     """The address's history up to and including (until_block, until_tx_index)."""
-    rows = conn.execute("""
+    rows = conn.execute(f"""
         SELECT block_number, tx_index, tx_sid, net_amount,
                block_timestamp, partition_date
-        FROM ledger
+        FROM {chain.ledger_table}
         WHERE address_sid = ?
           AND token_sid = COALESCE(?, token_sid)
           AND (block_number, tx_index) <= (?, ?)
@@ -75,6 +78,7 @@ def fetch_passbook_until(
 
 def fetch_bounded_passbook(
     conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
     address_sid: str,
     max_rows: int,
     token_sid: str | None = None,
@@ -98,10 +102,10 @@ def fetch_bounded_passbook(
     if (until_block is None) != (until_tx_index is None):
         raise ValueError("until_block and until_tx_index must be given together")
 
-    rows = conn.execute("""
+    rows = conn.execute(f"""
         SELECT block_number, tx_index, tx_sid, net_amount,
                block_timestamp, partition_date
-        FROM ledger
+        FROM {chain.ledger_table}
         WHERE address_sid = ?
           AND token_sid = COALESCE(?, token_sid)
           AND (? IS NULL OR (block_number, tx_index) <= (?, ?))
@@ -146,6 +150,7 @@ def print_passbook(address_sid: str, entries: list[PassbookEntry]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Print an address's passbook")
     parser.add_argument("address", help="address_sid as stored in the ledger")
+    parser.add_argument("--chain", required=True, help="chain id, e.g. bitcoin")
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
     parser.add_argument("--before", type=date.fromisoformat, default=None,
                         help="fetch_passbook: exclude entries at or after this date (UTC, YYYY-MM-DD)")
@@ -156,6 +161,7 @@ def main() -> None:
     args = parser.parse_args()
 
     before_ts = midnight_utc(args.before) if args.before is not None else None
+    chain = chains.get(args.chain)
 
     if args.until_block is not None or args.until_tx_index is not None:
         if args.until_block is None or args.until_tx_index is None:
@@ -164,11 +170,11 @@ def main() -> None:
             parser.error("--before cannot be combined with --until-block/--until-tx-index")
         with db.connect(read_only=True) as conn:
             entries = fetch_passbook_until(
-                conn, args.address, args.until_block, args.until_tx_index, args.token
+                conn, chain, args.address, args.until_block, args.until_tx_index, args.token
             )
     else:
         with db.connect(read_only=True) as conn:
-            entries = fetch_passbook(conn, args.address, args.token, before_ts)
+            entries = fetch_passbook(conn, chain, args.address, args.token, before_ts)
 
     print_passbook(args.address, entries)
 

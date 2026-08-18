@@ -22,7 +22,7 @@ from fractions import Fraction
 
 import duckdb
 
-from backend import db
+from backend import chains, db
 from backend.engine.balance import find_replay_start
 from backend.engine import methods
 from backend.engine.datasource import PassbookEntry, fetch_bounded_passbook
@@ -188,10 +188,10 @@ def _locate(entries: list[PassbookEntry], block_number: int, tx_index: int) -> i
 
 def main() -> None:
     """Usage:
-      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --upstream
+      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --chain bitcoin --upstream
           who funded that address's own spend in the transaction
-      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --downstream \\
-          --window-end 2009-01-15
+      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --chain bitcoin \\
+          --downstream --window-end 2009-01-15
           which of its later outflows spent the money it received there
     """
     parser = argparse.ArgumentParser(
@@ -209,6 +209,7 @@ def main() -> None:
     parser.add_argument("--max-passbook-rows", type=int, default=100_000,
                         help="give up on a longer passbook"
                              " (default %(default)s)")
+    parser.add_argument("--chain", required=True, help="chain id, e.g. bitcoin")
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
     parser.add_argument("--method", required=True, choices=methods.all_ids(),
                         help="which deposits a spend draws on")
@@ -252,7 +253,7 @@ def _bounded_passbook(
     the window end. Prints why and returns None when the address is too
     busy."""
     entries = fetch_bounded_passbook(
-        conn, args.address, args.max_passbook_rows, args.token,
+        conn, chains.get(args.chain), args.address, args.max_passbook_rows, args.token,
         until_block=args.block_number if until_position else None,
         until_tx_index=args.tx_index if until_position else None,
         before_ts=None if until_position else window_end_bound(args.window_end),

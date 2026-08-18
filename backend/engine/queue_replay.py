@@ -226,11 +226,6 @@ def _print_source(source: AttributedSource) -> None:
           f"(block {source.block_number}/{source.tx_index}, {source.partition_date})")
 
 
-def _print_breakdown(breakdown: list[AttributedSource]) -> None:
-    for source in breakdown:
-        _print_source(source)
-
-
 def _print_payers(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,
@@ -293,10 +288,9 @@ def _print_window_report(
 
 def main() -> None:
     """Usage:
-      python -m backend.engine.queue_replay ADDR --at 825310 0
+      python -m backend.engine.queue_replay ADDR --chain bitcoin --at 825310 0
           single-outflow mode: attribute the outflow at (block 825310,
-          tx_index 0); both numbers are in the passbook printout.
-          Add --chain to also print each funding deposit's payers
+          tx_index 0); both numbers are in the passbook printout
       python -m backend.engine.queue_replay ADDR --chain bitcoin --window-start 2009-01-10 --window-end 2009-01-20
           window mode: attribute every outflow inside the window and list
           the residual in-window deposits with their payers
@@ -321,26 +315,21 @@ def main() -> None:
     parser.add_argument("--window-end", type=date.fromisoformat, default=None,
                         help="window mode: window end date (UTC, inclusive)")
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
-    parser.add_argument("--chain", default=None,
-                        help="chain id, e.g. bitcoin; needed to open the raw day"
-                             " files when looking up payers. Required in window"
-                             " mode, optional with --at (payers printed if given)")
+    parser.add_argument("--chain", required=True, help="chain id, e.g. bitcoin")
     args = parser.parse_args()
     drain = methods.get(args.method)
+    chain = chains.get(args.chain)
 
     if (args.at is None) == (args.window_start is None):
         parser.error("give exactly one of --at or --window-start")
     if args.window_end is not None and args.window_start is None:
         parser.error("--window-end only makes sense with --window-start")
-    if args.window_start is not None and args.chain is None:
-        parser.error("--chain is required with --window-start")
 
     if args.at is not None:
         until_block, until_tx_index = args.at
-        chain = chains.get(args.chain) if args.chain is not None else None
         with db.connect(read_only=True) as conn:
             entries = fetch_passbook_until(
-                conn, args.address, until_block, until_tx_index, args.token
+                conn, chain, args.address, until_block, until_tx_index, args.token
             )
             if not entries:
                 raise SystemExit(f"no entry at or before block {until_block}/{until_tx_index}")
@@ -358,21 +347,17 @@ def main() -> None:
             print(f"Outflow at block {until_block}/{until_tx_index}: "
                   f"{target.net} (tx {target.tx_sid})")
             print(f"Replay start: entry {replay_start}")
-            if chain is None:
-                _print_breakdown(breakdown)
-            else:
-                for source in breakdown:
-                    _print_source(source)
-                    _print_payers(conn, chain, args.address, source.tx_sid,
-                                  source.partition_date, source.amount, indent=" " * 8)
+            for source in breakdown:
+                _print_source(source)
+                _print_payers(conn, chain, args.address, source.tx_sid,
+                              source.partition_date, source.amount, indent=" " * 8)
         return
 
     assert args.window_start is not None  # guaranteed by the mode check above
     window_start_ts, before_ts = window_bounds(args.window_start, args.window_end)
-    chain = chains.get(args.chain)
 
     with db.connect(read_only=True) as conn:
-        entries = fetch_passbook(conn, args.address, args.token, before_ts)
+        entries = fetch_passbook(conn, chain, args.address, args.token, before_ts)
         replay_start = find_replay_start(args.address, entries, window_start_ts)
 
         result = attribute_window(entries, replay_start, window_start_ts, drain)

@@ -13,7 +13,7 @@
 import argparse
 from datetime import date
 
-from backend import db
+from backend import chains, db
 from backend.engine.datasource import PassbookEntry, fetch_passbook
 from backend.timeutil import midnight_utc, utc_day, window_end_bound
 
@@ -100,6 +100,7 @@ def main() -> None:
         description="Print an address's passbook with running balance and zero point"
     )
     parser.add_argument("address", help="address_sid as stored in the ledger")
+    parser.add_argument("--chain", required=True, help="chain id, e.g. bitcoin")
     parser.add_argument("--token", default=None, help="token_sid filter (multi-token chains)")
     parser.add_argument("--window-start", type=date.fromisoformat, default=None,
                         help="window start date (UTC); zero point is searched before it")
@@ -112,7 +113,8 @@ def main() -> None:
     before_ts = window_end_bound(args.window_end)
 
     with db.connect(read_only=True) as conn:
-        entries = fetch_passbook(conn, args.address, args.token, before_ts)
+        entries = fetch_passbook(conn, chains.get(args.chain), args.address,
+                                 args.token, before_ts)
     balances = running_balance(args.address, entries)
     replay_start = find_replay_start(args.address, entries, window_ts)
     print_balances(args.address, entries, balances, replay_start)
