@@ -16,8 +16,8 @@ def test_single_source_scaled():
     deposit_amount = 3
     total_outflow = 3  # tx_X drains tx_G's deposit exactly
     entries = [
-        PassbookEntry(0, 0, "tx_G", deposit_amount, 0, DAY),
-        PassbookEntry(1, 0, "tx_X", -total_outflow, 100, DAY),
+        PassbookEntry(0, 0, 0, "tx_G", deposit_amount, 0, DAY),
+        PassbookEntry(1, 0, 0, "tx_X", -total_outflow, 100, DAY),
     ]
 
     contribution = Fraction(3, 2)  # half of B's total spend
@@ -34,9 +34,9 @@ def test_multi_source_scaled():
     f_deposit = 1
     total_outflow = e_deposit + f_deposit
     entries = [
-        PassbookEntry(10, 0, "tx_E", e_deposit, 0, DAY),
-        PassbookEntry(20, 0, "tx_F", f_deposit, 100, DAY),
-        PassbookEntry(30, 0, "tx_X", -total_outflow, 200, DAY),
+        PassbookEntry(10, 0, 0, "tx_E", e_deposit, 0, DAY),
+        PassbookEntry(20, 0, 0, "tx_F", f_deposit, 100, DAY),
+        PassbookEntry(30, 0, 0, "tx_X", -total_outflow, 200, DAY),
     ]
 
     contribution = Fraction(3, 2)
@@ -50,7 +50,7 @@ def test_multi_source_scaled():
 
 
 def test_position_tx_sid_mismatch_raises():
-    entries = [PassbookEntry(30, 0, "tx_X", -3, 200, DAY)]
+    entries = [PassbookEntry(30, 0, 0, "tx_X", -3, 200, DAY)]
 
     with pytest.raises(RuntimeError, match="mismatch"):
         hops.trace_upstream(entries, "B", "tx_WRONG", 30, 0, Fraction(3, 2), drain_fifo)
@@ -62,14 +62,14 @@ def test_no_entries_at_position_raises():
 
 
 def test_target_not_outflow_raises():
-    entries = [PassbookEntry(30, 0, "tx_X", 3, 200, DAY)]  # deposit, not an outflow
+    entries = [PassbookEntry(30, 0, 0, "tx_X", 3, 200, DAY)]  # deposit, not an outflow
 
     with pytest.raises(ValueError, match="not an outflow"):
         hops.trace_upstream(entries, "B", "tx_X", 30, 0, Fraction(1, 1), drain_fifo)
 
 
 def test_contribution_exceeding_total_outflow_raises():
-    entries = [PassbookEntry(30, 0, "tx_X", -3, 200, DAY)]
+    entries = [PassbookEntry(30, 0, 0, "tx_X", -3, 200, DAY)]
 
     with pytest.raises(ValueError, match="exceeds"):
         hops.trace_upstream(entries, "B", "tx_X", 30, 0, Fraction(4, 1), drain_fifo)
@@ -79,9 +79,9 @@ def test_trace_upstream_tells_entries_in_one_block_apart():
     # same hop as trace_upstream, minus the fetch: the passbook ends at
     # the traced spend, and tx_index tells entries in one block apart
     entries = [
-        PassbookEntry(30, 0, "tx_A", 5, 0, DAY),
-        PassbookEntry(30, 1, "tx_B", 4, 0, DAY),
-        PassbookEntry(30, 2, "tx_X", -5, 0, DAY),
+        PassbookEntry(30, 0, 0, "tx_A", 5, 0, DAY),
+        PassbookEntry(30, 1, 0, "tx_B", 4, 0, DAY),
+        PassbookEntry(30, 2, 0, "tx_X", -5, 0, DAY),
     ]
     result = hops.trace_upstream(entries, "B", "tx_X", 30, 2, Fraction(5), drain_fifo)
 
@@ -92,15 +92,15 @@ def test_trace_upstream_rejects_a_passbook_that_ends_elsewhere():
     # the caller must bound the fetch at the traced spend; a passbook
     # running past it is a caller bug, not something to silently trim
     entries = [
-        PassbookEntry(30, 0, "tx_X", -3, 200, DAY),
-        PassbookEntry(40, 0, "tx_LATE", 9, 300, DAY),
+        PassbookEntry(30, 0, 0, "tx_X", -3, 200, DAY),
+        PassbookEntry(40, 0, 0, "tx_LATE", 9, 300, DAY),
     ]
     with pytest.raises(RuntimeError, match="position mismatch"):
         hops.trace_upstream(entries, "B", "tx_X", 30, 0, Fraction(3), drain_fifo)
 
 
-def entry(block, net, tx_sid, tx_index=0):
-    return PassbookEntry(block, tx_index, tx_sid, net, block * 10, DAY)
+def entry(block, net, tx_sid, tx_index=0, pair_index=0):
+    return PassbookEntry(block, tx_index, pair_index, tx_sid, net, block * 10, DAY)
 
 
 def test_trace_downstream_follows_the_deposit_into_a_later_spend():

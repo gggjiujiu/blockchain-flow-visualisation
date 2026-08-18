@@ -20,9 +20,15 @@ from backend.timeutil import midnight_utc, utc_day
 
 @dataclass(frozen=True)
 class PassbookEntry:
-    """One passbook line: the address's net amount in one transaction."""
+    """One passbook line: what the address moved in one transfer.
+
+    On a netted chain a transaction is one line and pair_index is 0;
+    elsewhere a transaction can hold several transfers, and pair_index
+    says which one this is. (block_number, tx_index, pair_index) is the
+    order a passbook is read in."""
     block_number: int
     tx_index: int
+    pair_index: int
     tx_sid: str
     net: int
     block_timestamp: int
@@ -42,13 +48,13 @@ def fetch_passbook(
     e.g. a query window's end, since inbound tracing never needs anything
     beyond it."""
     rows = conn.execute(f"""
-        SELECT block_number, tx_index, tx_sid, net_amount,
+        SELECT block_number, tx_index, pair_index, tx_sid, net_amount,
                block_timestamp, partition_date
         FROM {chain.ledger_table}
         WHERE address_sid = ?
           AND token_sid = COALESCE(?, token_sid)
           AND (? IS NULL OR block_timestamp < ?)
-        ORDER BY block_number, tx_index
+        ORDER BY block_number, tx_index, pair_index
     """, [address_sid, token_sid, before_ts, before_ts]).fetchall()
 
     return _to_entries(rows)
@@ -64,13 +70,13 @@ def fetch_passbook_until(
 ) -> list[PassbookEntry]:
     """The address's history up to and including (until_block, until_tx_index)."""
     rows = conn.execute(f"""
-        SELECT block_number, tx_index, tx_sid, net_amount,
+        SELECT block_number, tx_index, pair_index, tx_sid, net_amount,
                block_timestamp, partition_date
         FROM {chain.ledger_table}
         WHERE address_sid = ?
           AND token_sid = COALESCE(?, token_sid)
           AND (block_number, tx_index) <= (?, ?)
-        ORDER BY block_number, tx_index
+        ORDER BY block_number, tx_index, pair_index
     """, [address_sid, token_sid, until_block, until_tx_index]).fetchall()
 
     return _to_entries(rows)
@@ -103,7 +109,7 @@ def fetch_bounded_passbook(
         raise ValueError("until_block and until_tx_index must be given together")
 
     rows = conn.execute(f"""
-        SELECT block_number, tx_index, tx_sid, net_amount,
+        SELECT block_number, tx_index, pair_index, tx_sid, net_amount,
                block_timestamp, partition_date
         FROM {chain.ledger_table}
         WHERE address_sid = ?
@@ -119,7 +125,7 @@ def fetch_bounded_passbook(
     if len(rows) > max_rows:
         return None
     entries = _to_entries(rows)
-    entries.sort(key=lambda entry: (entry.block_number, entry.tx_index))
+    entries.sort(key=lambda e: (e.block_number, e.tx_index, e.pair_index))
     return entries
 
 
@@ -128,12 +134,14 @@ def _to_entries(rows: list[tuple]) -> list[PassbookEntry]:
         PassbookEntry(
             block_number=block_number,
             tx_index=tx_index,
+            pair_index=pair_index,
             tx_sid=tx_sid,
             net=int(net_amount),
             block_timestamp=block_timestamp,
             partition_date=partition_date,
         )
-        for block_number, tx_index, tx_sid, net_amount, block_timestamp, partition_date in rows
+        for block_number, tx_index, pair_index, tx_sid, net_amount,
+            block_timestamp, partition_date in rows
     ]
 
 
@@ -141,10 +149,11 @@ def print_passbook(address_sid: str, entries: list[PassbookEntry]) -> None:
     print(f"Passbook for {address_sid}: {len(entries)} entries")
     if not entries:
         return
-    print(f"{'date':<12} {'block':>7} {'tx#':>4} {'net':>16}  {'partition':<12}  tx_sid")
+    print(f"{'date':<12} {'block':>7} {'tx#':>4} {'pair':>5} {'net':>26}  "
+          f"{'partition':<12}  tx_sid")
     for e in entries:
-        print(f"{utc_day(e.block_timestamp):<12} {e.block_number:>7} {e.tx_index:>4} {e.net:>16}"
-              f"  {e.partition_date.isoformat():<12}  {e.tx_sid}")
+        print(f"{utc_day(e.block_timestamp):<12} {e.block_number:>7} {e.tx_index:>4} "
+              f"{e.pair_index:>5} {e.net:>26}  {e.partition_date.isoformat():<12}  {e.tx_sid}")
 
 
 def main() -> None:

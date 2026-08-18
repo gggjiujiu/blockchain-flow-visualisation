@@ -65,9 +65,9 @@ def stub(monkeypatch):
                                   contribution, drain):
             spent = [
                 SpentPortion(
-                    PassbookEntry(block_number=index, tx_index=0, tx_sid=out_tx,
-                                  net=-1, block_timestamp=index * 100,
-                                  partition_date=DAY),
+                    PassbookEntry(block_number=index, tx_index=0, pair_index=0,
+                                  tx_sid=out_tx, net=-1,
+                                  block_timestamp=index * 100, partition_date=DAY),
                     contribution * Fraction(portion),
                 )
                 for index, (out_tx, portion) in enumerate(
