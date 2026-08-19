@@ -5,7 +5,7 @@ export interface Node {
   id: string
   address: string
   hop: number
-  /** "seed", "mint", or "address" */
+  /** "seed", "mint", "burn", or "address" */
   kind: string
 }
 
@@ -53,6 +53,7 @@ export interface QueryResult {
 export interface QueryParams {
   chain: string
   address: string
+  token: string
   method: string
   window_start: string
   window_end: string
@@ -67,6 +68,7 @@ export interface QueryParams {
 export const EMPTY_PARAMS: QueryParams = {
   chain: 'bitcoin',
   address: '',
+  token: '',
   method: '',
   window_start: '',
   window_end: '',

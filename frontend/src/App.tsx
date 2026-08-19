@@ -14,12 +14,12 @@ import {
 } from './theme'
 import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
 
-// Ethereum is in the chain registry but its ledger is not built yet, so
-// the option is shown and disabled rather than hidden: the plan stays
-// visible, and it becomes selectable the day the data is there.
+// A chain carrying more than one token needs the query to name which one,
+// since an address holds a separate balance in each and they are traced
+// separately. Bitcoin has only its own coin, so asking would be noise.
 const CHAINS = [
-  { id: 'bitcoin', label: 'Bitcoin', available: true },
-  { id: 'ethereum', label: 'Ethereum', available: false },
+  { id: 'bitcoin', label: 'Bitcoin', multiToken: false },
+  { id: 'ethereum', label: 'Ethereum', multiToken: true },
 ]
 
 // Which of the deposits an address was holding paid for a spend. The
@@ -156,6 +156,8 @@ export default function App() {
     setExpanded(next)
   }
 
+  const multiToken = CHAINS.find((chain) => chain.id === form.chain)?.multiToken
+
   const field = (key: keyof QueryParams) => ({
     value: form[key],
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -172,9 +174,8 @@ export default function App() {
           Chain
           <select {...field('chain')}>
             {CHAINS.map((chain) => (
-              <option key={chain.id} value={chain.id} disabled={!chain.available}>
+              <option key={chain.id} value={chain.id}>
                 {chain.label}
-                {chain.available ? '' : ' (not loaded yet)'}
               </option>
             ))}
           </select>
@@ -202,6 +203,17 @@ export default function App() {
           Seed address
           <input {...field('address')} placeholder="1KPTdMB6P7H3yc..." required />
         </label>
+
+        {multiToken && (
+          <label className="wide">
+            Token
+            <input
+              {...field('token')}
+              placeholder="ethereum-mainnet_0xa74476443119a942de498590fe1f2454d7d4ac0d"
+              required
+            />
+          </label>
+        )}
 
         <label>
           Window start
