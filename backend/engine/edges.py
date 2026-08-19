@@ -18,6 +18,7 @@ from datetime import date
 from fractions import Fraction
 
 MINT = "mint"
+BURN = "burn"
 
 STOP_HOP_LIMIT = "hop limit"
 STOP_BELOW_THRESHOLD = "below threshold"

@@ -2,6 +2,7 @@ from datetime import date
 from fractions import Fraction
 
 from backend.engine.edges import (
+    BURN,
     MINT,
     STOP_BELOW_THRESHOLD,
     STOP_HIGH_TRAFFIC,
@@ -119,6 +120,16 @@ def test_mint_node_is_marked():
 
     assert {(node.id, node.kind) for node in graph.nodes} == {
         ("1:B", "address"), ("2:mint", "mint"),
+    }
+
+
+def test_burn_node_is_marked():
+    # the outbound side's terminal: hop 0 means the seed spent it, and the
+    # money left for good
+    graph = assemble([edge(src="A", hop=0, dst=BURN, stop="burn")])
+
+    assert {(node.id, node.kind) for node in graph.nodes} == {
+        ("0:A", "seed"), ("-1:burn", "burn"),
     }
 
 

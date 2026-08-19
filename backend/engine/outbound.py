@@ -9,6 +9,8 @@
 - Tracing stops at the window's end. Money a recipient has not spent by
   then simply has no edge, which is why a recipient can be the end of a
   chain without any stop reason on the edge that reached it.
+- A transfer that burned the money has no recipient to draw, so it ends
+  at the burn node, the mirror of the mint the inbound side draws.
 """
 
 from collections import deque
@@ -22,6 +24,7 @@ from backend.chains import ChainInfo
 from backend.engine.counterparties import attribute_spend
 from backend.engine.datasource import fetch_bounded_passbook
 from backend.engine.edges import (
+    BURN,
     STOP_BELOW_THRESHOLD,
     STOP_HIGH_TRAFFIC,
     STOP_HOP_LIMIT,
@@ -30,6 +33,8 @@ from backend.engine.edges import (
 )
 from backend.engine.hops import trace_downstream
 from backend.engine.queue_replay import Drain, WindowAttribution
+
+STOP_BURN = "burn"
 
 
 @dataclass(frozen=True)
@@ -110,6 +115,13 @@ def expand(
             conn, chain, spend.address, spend.tx_sid, spend.pair_index,
             spend.partition_date, spend.amount, token_sid,
         )
+        if not recipients and not chain.netted:
+            # Nobody received it and the chain names every recipient, so the
+            # transfer burned the money: the mirror of a mint, and the end
+            # of the chain. On a netted chain the same emptiness means the
+            # whole spend was the fee, which reached no address to draw.
+            edges.append(_edge(spend, BURN, spend.amount, STOP_BURN))
+            continue
 
         for recipient, share in recipients:
             stop = _stop_reason(spend, share, limits)

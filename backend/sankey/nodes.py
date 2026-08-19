@@ -6,7 +6,7 @@ carries the hop as well.
 
 from dataclasses import dataclass
 
-from backend.engine.edges import MINT
+from backend.engine.edges import BURN, MINT
 
 SEED_HOP = 0
 
@@ -15,7 +15,8 @@ SEED_HOP = 0
 class Node:
     """One address at one hop. kind tells the front end what it is
     drawing: the seed the query is about, a mint where new money enters
-    the picture, or an ordinary address."""
+    the picture, a burn where it leaves for good, or an ordinary
+    address."""
     id: str
     address: str
     hop: int
@@ -31,6 +32,6 @@ def node_of(hop: int, address: str) -> Node:
 
 
 def _kind(hop: int, address: str) -> str:
-    if address == MINT:
-        return "mint"
+    if address in (MINT, BURN):
+        return address
     return "seed" if hop == SEED_HOP else "address"

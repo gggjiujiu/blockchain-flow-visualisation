@@ -4,9 +4,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from backend import chains
 from backend.engine import outbound
 from backend.engine.datasource import PassbookEntry
 from backend.engine.edges import (
+    BURN,
     STOP_BELOW_THRESHOLD,
     STOP_HIGH_TRAFFIC,
     STOP_HOP_LIMIT,
@@ -15,12 +17,13 @@ from backend.engine.edges import (
 )
 from backend.engine.hops import DownstreamTrail, SpentPortion
 from backend.engine.methods import drain_fifo
-from backend.engine.outbound import Spend, expand, seed_spends
+from backend.engine.outbound import STOP_BURN, Spend, expand, seed_spends
 from backend.engine.queue_replay import AttributedSource, QueueLot, WindowAttribution
 
 DAY = date(2009, 1, 1)
 CONN = MagicMock()
-CHAIN = MagicMock()
+CHAIN = chains.get("bitcoin")           # nets a transaction into one row
+PER_TRANSFER = chains.get("ethereum")   # keeps every transfer apart
 
 
 def spend(address="A", tx_sid="out", amount=10, hop=-1, event_id="out"):
@@ -134,6 +137,16 @@ def test_expand_draws_nothing_when_the_outputs_were_all_change(stub):
     # nobody but the spender received anything: the whole spend was the fee
     stub(recipients={"out": []})
     assert expand(CONN, CHAIN, [spend()], drain_fifo, Limits(max_out_hops=2)) == []
+
+
+def test_expand_ends_a_burned_transfer_at_the_burn_node(stub):
+    # where every recipient is named, nobody receiving means the transfer
+    # burned the money, and the chain ends there
+    stub(recipients={"out": []})
+    edges = expand(CONN, PER_TRANSFER, [spend(amount=7)], drain_fifo,
+                   Limits(max_out_hops=2))
+
+    assert edges == [Edge("out", 0, "A", BURN, Fraction(7), "out", DAY, 0, STOP_BURN)]
 
 
 def test_expand_second_hop_scales_through_the_recipient(stub):
