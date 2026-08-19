@@ -144,6 +144,7 @@ def expand(
                     conn, chain, payer, limits.max_passbook_rows, token_sid,
                     until_block=deposit.block_number,
                     until_tx_index=deposit.tx_index,
+                    until_pair=deposit.pair_index,
                 )
                 if entries is None:
                     stop = STOP_HIGH_TRAFFIC
@@ -153,7 +154,7 @@ def expand(
                 continue
             sources = trace_upstream(
                 entries, payer, deposit.tx_sid, deposit.block_number,
-                deposit.tx_index, share, drain,
+                deposit.tx_index, deposit.pair_index, share, drain,
             )
             pending += [
                 Deposit(

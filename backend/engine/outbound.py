@@ -130,7 +130,7 @@ def expand(
                 continue
             trail = trace_downstream(
                 entries, recipient, spend.tx_sid, spend.block_number,
-                spend.tx_index, share, drain,
+                spend.tx_index, spend.pair_index, share, drain,
             )
             pending += [
                 Spend(

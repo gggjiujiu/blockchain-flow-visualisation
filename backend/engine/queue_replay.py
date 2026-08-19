@@ -299,10 +299,13 @@ def _print_window_report(
 
 def main() -> None:
     """Usage:
-      python -m backend.engine.queue_replay ADDR --chain bitcoin --at 825310 0
+      python -m backend.engine.queue_replay ADDR --chain bitcoin --method fifo \\
+          --at 825310 0
           single-outflow mode: attribute the outflow at (block 825310,
-          tx_index 0); both numbers are in the passbook printout
-      python -m backend.engine.queue_replay ADDR --chain bitcoin --window-start 2009-01-10 --window-end 2009-01-20
+          tx_index 0), adding --pair when the transaction holds several
+          transfers. The passbook printout has all three numbers
+      python -m backend.engine.queue_replay ADDR --chain bitcoin --method fifo \\
+          --window-start 2009-01-10 --window-end 2009-01-20
           window mode: attribute every outflow inside the window and list
           the residual in-window deposits with their payers
           (--window-end optional, defaults to the end of the data)
@@ -321,6 +324,9 @@ def main() -> None:
     parser.add_argument("--at", nargs=2, type=int, default=None,
                         metavar=("BLOCK", "TX_INDEX"),
                         help="single-outflow mode: the outflow entry's position")
+    parser.add_argument("--pair", type=int, default=0,
+                        help="--at only: which transfer of the transaction,"
+                             " 0 on a netted chain (default %(default)s)")
     parser.add_argument("--window-start", type=date.fromisoformat, default=None,
                         help="window mode: window start date (UTC)")
     parser.add_argument("--window-end", type=date.fromisoformat, default=None,
@@ -340,16 +346,19 @@ def main() -> None:
         until_block, until_tx_index = args.at
         with db.connect(read_only=True) as conn:
             entries = fetch_passbook_until(
-                conn, chain, args.address, until_block, until_tx_index, args.token
+                conn, chain, args.address, until_block, until_tx_index,
+                args.pair, token_sid=args.token,
             )
             if not entries:
                 raise SystemExit(f"no entry at or before block {until_block}/{until_tx_index}")
             target_index = len(entries) - 1
             target = entries[target_index]
-            if (target.block_number, target.tx_index) != (until_block, until_tx_index):
+            if (target.block_number, target.tx_index,
+                    target.pair_index) != (until_block, until_tx_index, args.pair):
                 raise SystemExit(
-                    f"no entry exactly at block {until_block}/{until_tx_index}; "
-                    f"closest earlier one is block {target.block_number}/{target.tx_index}"
+                    f"no entry exactly at block {until_block}/{until_tx_index} "
+                    f"pair {args.pair}; closest earlier one is block "
+                    f"{target.block_number}/{target.tx_index} pair {target.pair_index}"
                 )
 
             replay_start = find_replay_start(args.address, entries, end=target_index)

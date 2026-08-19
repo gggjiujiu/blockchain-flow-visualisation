@@ -57,12 +57,12 @@ def stub(monkeypatch):
 
         def fake_fetch_bounded_passbook(conn, chain, address, max_rows, token_sid=None,
                                         until_block=None, until_tx_index=None,
-                                        before_ts=None):
+                                        until_pair=0, before_ts=None):
             length = rows.get(address, 1)
             return None if length > max_rows else [f"{address} passbook"]
 
         def fake_trace_downstream(entries, address, tx_sid, block_number, tx_index,
-                                  contribution, drain):
+                                  pair_index, contribution, drain):
             spent = [
                 SpentPortion(
                     PassbookEntry(block_number=index, tx_index=0, pair_index=0,

@@ -66,30 +66,34 @@ def trace_upstream(
     tx_sid: str,
     block_number: int,
     tx_index: int,
+    pair_index: int,
     contribution: Fraction,
     drain: Drain,
 ) -> list[ScaledSource]:
-    """Find who funded payer_address's own net spend in the transaction at
-    (block_number, tx_index), scaled to the portion (contribution) that
-    actually funded the deposit being explained.
+    """Find who funded payer_address's own net spend in the transfer at
+    (block_number, tx_index, pair_index), scaled to the portion
+    (contribution) that actually funded the deposit being explained.
 
-    entries must end at the transaction being traced, which is what a
-    fetch bounded by its position gives. Anything later has no business
-    in the replay anyway, money that arrived after a spend cannot have
-    funded it."""
+    entries must end at the transfer being traced, which is what a fetch
+    bounded by its position gives. Anything later has no business in the
+    replay anyway, money that arrived after a spend cannot have funded it.
+    The pair belongs in the position because one transaction can hold
+    several of the payer's transfers, and they are spent one by one."""
     if not entries:
         raise RuntimeError(
             f"{payer_address} has no passbook entry at or before "
-            f"block {block_number}/{tx_index}"
+            f"block {block_number}/{tx_index} pair {pair_index}"
         )
     target_index = len(entries) - 1
     target = entries[target_index]
 
-    if (target.block_number, target.tx_index) != (block_number, tx_index):
+    if (target.block_number, target.tx_index,
+            target.pair_index) != (block_number, tx_index, pair_index):
         raise RuntimeError(
             f"{payer_address}'s passbook ends at block "
-            f"{target.block_number}/{target.tx_index}, not at the traced "
-            f"block {block_number}/{tx_index}, a position mismatch"
+            f"{target.block_number}/{target.tx_index} pair {target.pair_index}, "
+            f"not at the traced block {block_number}/{tx_index} pair "
+            f"{pair_index}, a position mismatch"
         )
     if target.tx_sid != tx_sid:
         raise RuntimeError(
@@ -127,6 +131,7 @@ def trace_downstream(
     tx_sid: str,
     block_number: int,
     tx_index: int,
+    pair_index: int,
     contribution: Fraction,
     drain: Drain,
 ) -> DownstreamTrail:
@@ -140,17 +145,18 @@ def trace_downstream(
     the address's queue holds the deposit as one lot, an outflow drawing
     on that lot takes our share of it in proportion, which is what each
     amount here is scaled by."""
-    target_index = _locate(entries, block_number, tx_index)
+    target_index = _locate(entries, block_number, tx_index, pair_index)
     if target_index is None:
         raise RuntimeError(
-            f"{address} has no passbook entry at block {block_number}/{tx_index}"
+            f"{address} has no passbook entry at block "
+            f"{block_number}/{tx_index} pair {pair_index}"
         )
     target = entries[target_index]
 
     if target.tx_sid != tx_sid:
         raise RuntimeError(
-            f"{address}'s entry at block {block_number}/{tx_index} is "
-            f"{target.tx_sid}, not {tx_sid}, a position/tx_sid mismatch"
+            f"{address}'s entry at block {block_number}/{tx_index} pair "
+            f"{pair_index} is {target.tx_sid}, not {tx_sid}, a position/tx_sid mismatch"
         )
     if target.net <= 0:
         raise ValueError(
@@ -179,24 +185,34 @@ def trace_downstream(
     )
 
 
-def _locate(entries: list[PassbookEntry], block_number: int, tx_index: int) -> int | None:
+def _locate(
+    entries: list[PassbookEntry], block_number: int, tx_index: int, pair_index: int
+) -> int | None:
     """Index of the entry at that position, None when there is none. A
     binary search, the passbook being sorted."""
-    position = bisect_left(entries, (block_number, tx_index),
-                           key=lambda entry: (entry.block_number, entry.tx_index))
+    wanted = (block_number, tx_index, pair_index)
+    position = bisect_left(
+        entries, wanted,
+        key=lambda entry: (entry.block_number, entry.tx_index, entry.pair_index),
+    )
     if position == len(entries):
         return None
     found = entries[position]
-    return position if (found.block_number, found.tx_index) == (block_number, tx_index) else None
+    return position if (found.block_number, found.tx_index,
+                        found.pair_index) == wanted else None
 
 
 def main() -> None:
     """Usage:
-      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --chain bitcoin --upstream
-          who funded that address's own spend in the transaction
-      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT --chain bitcoin \\
-          --downstream --window-end 2009-01-15
+      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT \\
+          --chain bitcoin --method fifo --upstream
+          who funded that address's own spend in that transfer
+      python -m backend.engine.hops ADDR TX_SID BLOCK TX_INDEX AMOUNT \\
+          --chain bitcoin --method fifo --downstream --window-end 2009-01-15
           which of its later outflows spent the money it received there
+
+    Add --pair when the transaction holds several transfers; the passbook
+    printout has the number.
     """
     parser = argparse.ArgumentParser(
         description="Follow one hop of a traced amount, up or down stream"
@@ -205,6 +221,9 @@ def main() -> None:
     parser.add_argument("tx_sid", help="transaction sid, e.g. 0_abcdef...")
     parser.add_argument("block_number", type=int, help="block number of tx_sid")
     parser.add_argument("tx_index", type=int, help="tx_index of tx_sid within its block")
+    parser.add_argument("--pair", type=int, default=0,
+                        help="which transfer of the transaction, 0 on a netted chain"
+                             " (default %(default)s)")
     parser.add_argument("amount", type=Fraction,
                         help="portion being traced, e.g. 3/2 or 5")
     parser.add_argument("--window-end", type=date.fromisoformat, default=None,
@@ -238,7 +257,8 @@ def _print_upstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -
 
     sources = trace_upstream(
         entries, args.address, args.tx_sid,
-        args.block_number, args.tx_index, args.amount, methods.get(args.method),
+        args.block_number, args.tx_index, args.pair, args.amount,
+        methods.get(args.method),
     )
     if not sources:
         print("No further sources (e.g. a mint) — terminal.")
@@ -260,6 +280,7 @@ def _bounded_passbook(
         conn, chains.get(args.chain), args.address, args.max_passbook_rows, args.token,
         until_block=args.block_number if until_position else None,
         until_tx_index=args.tx_index if until_position else None,
+        until_pair=args.pair if until_position else None,
         before_ts=None if until_position else window_end_bound(args.window_end),
     )
     if entries is None:
@@ -275,7 +296,8 @@ def _print_downstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace)
 
     trail = trace_downstream(
         entries, args.address, args.tx_sid,
-        args.block_number, args.tx_index, args.amount, methods.get(args.method),
+        args.block_number, args.tx_index, args.pair, args.amount,
+        methods.get(args.method),
     )
     print(f"{args.amount} of what {args.address} received in {args.tx_sid} went:")
     for portion in trail.spent:
