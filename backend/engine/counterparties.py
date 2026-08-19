@@ -1,25 +1,34 @@
-"""Look up a transaction's other participants and split an amount among
-them, proportional to what each put in or took out of that transaction.
+"""Who was on the other side of a deposit or a spend.
 
-- Uses the passbook entry's partition_date to locate the day's raw
-  token_transfer parquet directly and nets rows per address within this
-  one transaction, using the same ownership/netting rule as ledger
-  building (backend/ledger/build.py) — just scoped to one tx instead of
-  one address's whole history.
-- One split rule serves both directions, always over the money the
-  payers put in:
+attribute_deposit fixes the recipient and asks who funded it;
+attribute_spend fixes the payer and asks who received it. Both open the
+day's raw token_transfer parquet, which the passbook entry's
+partition_date points at.
+
+How the answer is found depends on the chain, because the data says
+different things:
+
+- A netted chain (Bitcoin) records inputs and outputs with no link
+  between them, so the answer can only be a proportional split:
 
       share = amount × (the other address's net) ÷ (total net paid in)
 
-  attribute_deposit fixes the recipient and asks which payers funded it;
-  attribute_spend fixes the payer and asks which recipients it reached.
-  Reading the same table either way gives one edge the same amount.
-- The seed address is excluded from both (its own contribution was
-  already netted out when its ledger row was built).
-- Shares are exact Fractions; no rounding happens here.
+  Reading the same transaction either way gives one edge the same amount.
+  The seed address is left out, its own contribution having been netted
+  away when its ledger row was built.
+
+- Elsewhere (Ethereum) a transfer is recorded as a pair of rows, one for
+  the sender and one for the receiver, so the other side is a fact to
+  read rather than a share to guess: exactly one counterparty, for the
+  whole amount. A transfer with no sender's row is a mint and one with no
+  receiver's row is a burn; both come back as no counterparty at all, and
+  the caller draws the terminal node.
+
+Amounts are exact Fractions; no rounding happens here.
 """
 
 import argparse
+from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
 
@@ -60,20 +69,166 @@ def net_tx_rows(
     return nets
 
 
+@dataclass(frozen=True)
+class TransferHalf:
+    """One side of a transfer as upstream records it: the row that took the
+    money out of an address, or the row that put it into one."""
+    category: str
+    address: str
+    amount: int
+
+
+def transfer_halves(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    partition_date: date,
+    tx_sid: str,
+    pair_index: int,
+    token_sid: str | None,
+) -> tuple[TransferHalf | None, TransferHalf | None]:
+    """The two halves of one transfer: what left the sender, and what
+    reached the receiver. A mint has no sender's half and a burn has no
+    receiver's half.
+
+    The token has to be named. Its transfers are numbered by a counter of
+    their own, so one transaction can hold a native transfer and a token
+    transfer that share a pair, and asking by pair alone would answer with
+    the wrong one."""
+    if token_sid is None:
+        raise ValueError(
+            f"opening one transfer of {tx_sid} needs the token named: pairs "
+            f"of different tokens collide inside a transaction"
+        )
+    path = parquet_path(chain, partition_date, "token_transfer")
+
+    rows = conn.execute(f"""
+        SELECT category,
+               CASE WHEN category IN ('withdrawal', 'burn')
+                    THEN spender_address_sid
+                    ELSE receiver_address_sid END AS address_sid,
+               amount
+        FROM read_parquet('{path}')
+        WHERE tx_sid = ? AND token_sid = ? AND transfer_index // 2 = ?
+    """, [tx_sid, token_sid, pair_index]).fetchall()
+
+    halves: dict[bool, TransferHalf] = {}
+    for category, address_sid, amount in rows:
+        outgoing = category in ("withdrawal", "burn")
+        if outgoing in halves:
+            raise RuntimeError(
+                f"{tx_sid} pair {pair_index}: two rows on the same side of "
+                f"one transfer; unexpected upstream data"
+            )
+        halves[outgoing] = TransferHalf(category, address_sid, int(amount))
+    return halves.get(True), halves.get(False)
+
+
+def read_payer(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    seed_address: str,
+    tx_sid: str,
+    pair_index: int,
+    partition_date: date,
+    amount: int | Fraction,
+    token_sid: str | None,
+) -> list[tuple[str, Fraction]]:
+    """The one address that paid `amount` of this transfer, or [] when the
+    transfer minted the money and no address is behind it."""
+    sender, receiver = transfer_halves(
+        conn, chain, partition_date, tx_sid, pair_index, token_sid
+    )
+    if receiver is None:
+        raise RuntimeError(
+            f"{tx_sid} pair {pair_index}: no deposit row, so nothing was "
+            f"received there; the caller has the wrong transfer"
+        )
+    if receiver.address != seed_address:
+        raise RuntimeError(
+            f"{tx_sid} pair {pair_index} was received by {receiver.address}, "
+            f"not {seed_address}; the caller has the wrong transfer"
+        )
+    if amount > receiver.amount:
+        raise ValueError(
+            f"amount {amount} exceeds the {receiver.amount} {seed_address} "
+            f"received in {tx_sid} pair {pair_index}"
+        )
+
+    if sender is None:
+        if receiver.category != "mint":
+            raise RuntimeError(
+                f"{tx_sid} pair {pair_index}: no withdrawal row, but the "
+                f"deposit says {receiver.category}, not mint; unexpected "
+                f"upstream data"
+            )
+        return []
+    return [(sender.address, Fraction(amount))]
+
+
+def read_recipient(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    seed_address: str,
+    tx_sid: str,
+    pair_index: int,
+    partition_date: date,
+    amount: int | Fraction,
+    token_sid: str | None,
+) -> list[tuple[str, Fraction]]:
+    """The one address that received `amount` of this transfer, or [] when
+    the transfer burned the money and no address is in front of it."""
+    sender, receiver = transfer_halves(
+        conn, chain, partition_date, tx_sid, pair_index, token_sid
+    )
+    if sender is None:
+        raise RuntimeError(
+            f"{tx_sid} pair {pair_index}: no withdrawal row, so nothing was "
+            f"spent there; the caller has the wrong transfer"
+        )
+    if sender.address != seed_address:
+        raise RuntimeError(
+            f"{tx_sid} pair {pair_index} was spent by {sender.address}, "
+            f"not {seed_address}; the caller has the wrong transfer"
+        )
+    if amount > sender.amount:
+        raise ValueError(
+            f"amount {amount} exceeds the {sender.amount} {seed_address} "
+            f"spent in {tx_sid} pair {pair_index}"
+        )
+
+    if receiver is None:
+        if sender.category != "burn":
+            raise RuntimeError(
+                f"{tx_sid} pair {pair_index}: no deposit row, but the "
+                f"withdrawal says {sender.category}, not burn; unexpected "
+                f"upstream data"
+            )
+        return []
+    return [(receiver.address, Fraction(amount))]
+
+
 def attribute_deposit(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,
     seed_address: str,
     tx_sid: str,
+    pair_index: int,
     partition_date: date,
     amount: int | Fraction,
+    token_sid: str | None = None,
 ) -> list[tuple[str, Fraction]]:
-    """Split `amount` (part of the seed address's deposit in this tx) among
-    the transaction's other net payers, proportional to each one's net
-    spend. Returns [] when there are no other net payers (e.g. a mint).
+    """Who funded `amount` of what the seed address received here.
+
+    On a netted chain this is a proportional split among the transaction's
+    other net payers, [] when there are none (e.g. a mint). Elsewhere it is
+    the one payer of that transfer, [] when it was a mint.
 
     amount is a plain int for a direct call; a recursive hop further up
     the chain passes the Fraction scaled by an earlier proportional split."""
+    if not chain.netted:
+        return read_payer(conn, chain, seed_address, tx_sid, pair_index,
+                          partition_date, amount, token_sid)
+
     nets = net_tx_rows(conn, chain, partition_date, tx_sid)
 
     seed_net = nets.get(seed_address, 0)
@@ -102,16 +257,25 @@ def attribute_spend(
     chain: ChainInfo,
     seed_address: str,
     tx_sid: str,
+    pair_index: int,
     partition_date: date,
     amount: int | Fraction,
+    token_sid: str | None = None,
 ) -> list[tuple[str, Fraction]]:
-    """Split `amount` (part of the seed address's net spend in this tx)
-    among the transaction's recipients, proportional to each one's net
-    receipt. Returns [] when nobody else received anything, which on
-    Bitcoin means the whole spend was the fee.
+    """Where `amount` of what the seed address spent here went.
 
-    The shares add up to a little less than `amount` when the transaction
-    paid a fee: that part reached no address, so it has no edge."""
+    On a netted chain this is a proportional split among the transaction's
+    recipients, and the shares add up to a little less than `amount` when
+    the transaction paid a fee: that part reached no address, so it has no
+    edge. [] means nobody else received anything, which on Bitcoin means
+    the whole spend was the fee.
+
+    Elsewhere it is the one recipient of that transfer, and [] means the
+    transfer burned the money."""
+    if not chain.netted:
+        return read_recipient(conn, chain, seed_address, tx_sid, pair_index,
+                              partition_date, amount, token_sid)
+
     nets = net_tx_rows(conn, chain, partition_date, tx_sid)
 
     spend = -nets.get(seed_address, 0)
@@ -137,14 +301,20 @@ def attribute_spend(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Split an amount among a transaction's other participants: "
-                    "who funded a deposit, or where a spend went"
+        description="Who was on the other side: who funded a deposit, "
+                    "or where a spend went"
     )
     parser.add_argument("chain", help="chain id, e.g. bitcoin")
     parser.add_argument("seed_address", help="the address whose deposit or spend is explained")
     parser.add_argument("tx_sid", help="transaction sid, e.g. 0_abcdef...")
     parser.add_argument("partition_date", type=date.fromisoformat, help="e.g. 2009-01-12")
-    parser.add_argument("amount", type=int, help="amount to split, in the chain's smallest unit")
+    parser.add_argument("amount", type=int, help="the amount explained, in the chain's smallest unit")
+    parser.add_argument("--pair", type=int, default=0,
+                        help="which transfer of the transaction, 0 on a netted"
+                             " chain (default %(default)s)")
+    parser.add_argument("--token", default=None,
+                        help="token_sid; needed wherever a transaction can hold"
+                             " transfers of several tokens")
     direction = parser.add_mutually_exclusive_group(required=True)
     direction.add_argument("--receive", action="store_true",
                            help="the amount is a deposit: split it among its payers")
@@ -156,19 +326,21 @@ def main() -> None:
     split = attribute_spend if args.spend else attribute_deposit
     with db.connect(read_only=True) as conn:
         breakdown = split(
-            conn, chain, args.seed_address, args.tx_sid, args.partition_date, args.amount
+            conn, chain, args.seed_address, args.tx_sid, args.pair,
+            args.partition_date, args.amount, args.token,
         )
 
     if not breakdown:
-        print("No other recipients: the whole spend was the fee." if args.spend
-              else "No other net payers (e.g. a mint) — terminal.")
+        print("Nobody received it: burned, or on a netted chain the whole "
+              "spend was the fee." if args.spend
+              else "Nobody paid it: minted, so this is where the money starts.")
         return
     where = f"in {args.tx_sid} ({args.partition_date})"
     print(f"{args.amount} spent by {args.seed_address} {where} reached:" if args.spend
           else f"{args.amount} received by {args.seed_address} {where} came from:")
     for address, share in breakdown:
         print(f"  {address}: {share} = {float(share):.4f}")
-    if args.spend:
+    if args.spend and chain.netted:
         drawn = sum(share for _, share in breakdown)
         print(f"  edges total {float(drawn):.4f}; the fee is the {float(args.amount - drawn):.4f} "
               f"that reached nobody")

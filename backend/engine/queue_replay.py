@@ -242,12 +242,15 @@ def _print_payers(
     chain: ChainInfo,
     seed_address: str,
     tx_sid: str,
+    pair_index: int,
     partition_date: date,
     amount: int,
+    token_sid: str | None,
     indent: str,
 ) -> None:
-    """Open the deposit's transaction and print who paid `amount` of it."""
-    payers = attribute_deposit(conn, chain, seed_address, tx_sid, partition_date, amount)
+    """Open the deposit's transfer and print who paid `amount` of it."""
+    payers = attribute_deposit(conn, chain, seed_address, tx_sid, pair_index,
+                               partition_date, amount, token_sid)
     if not payers:
         print(f"{indent}no other net payers (mint), points at the mint node")
         return
@@ -262,6 +265,7 @@ def _print_window_report(
     entries: list[PassbookEntry],
     result: WindowAttribution,
     window_start_ts: int,
+    token_sid: str | None,
 ) -> None:
     """The window mode's full printout: every in-window outflow with its
     funding deposits and their payers, the window-end queue, the residual
@@ -273,7 +277,8 @@ def _print_window_report(
         for source in breakdown:
             _print_source(source)
             _print_payers(conn, chain, seed_address, source.tx_sid,
-                          source.partition_date, source.amount, indent=" " * 8)
+                          source.pair_index, source.partition_date,
+                          source.amount, token_sid, indent=" " * 8)
 
     print(f"Queue at window end: {len(result.final_queue)} lots")
     for lot in result.final_queue:
@@ -287,8 +292,8 @@ def _print_window_report(
     for lot in residuals:
         print(f"{utc_day(lot.block_timestamp)}  residual {lot.remaining} of {lot.deposited} "
               f"({_lot_state(lot)})  tx {lot.tx_sid}")
-        _print_payers(conn, chain, seed_address, lot.tx_sid,
-                      lot.partition_date, lot.remaining, indent=" " * 2)
+        _print_payers(conn, chain, seed_address, lot.tx_sid, lot.pair_index,
+                      lot.partition_date, lot.remaining, token_sid, indent=" " * 2)
 
     problems = verify_window(entries, window_start_ts, result)
     print(f"\nIn-window deposits accounted for: "
@@ -370,7 +375,8 @@ def main() -> None:
             for source in breakdown:
                 _print_source(source)
                 _print_payers(conn, chain, args.address, source.tx_sid,
-                              source.partition_date, source.amount, indent=" " * 8)
+                              source.pair_index, source.partition_date,
+                              source.amount, args.token, indent=" " * 8)
         return
 
     assert args.window_start is not None  # guaranteed by the mode check above
@@ -382,7 +388,8 @@ def main() -> None:
 
         result = attribute_window(entries, replay_start, window_start_ts, drain)
         print(f"Replay start: entry {replay_start}")
-        _print_window_report(conn, chain, args.address, entries, result, window_start_ts)
+        _print_window_report(conn, chain, args.address, entries, result,
+                             window_start_ts, args.token)
 
 
 if __name__ == "__main__":

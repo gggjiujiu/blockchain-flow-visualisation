@@ -50,7 +50,8 @@ def stub(monkeypatch):
         sources = sources or {}
         rows = rows or {}
 
-        def fake_attribute_deposit(conn, chain, address, tx_sid, partition_date, amount):
+        def fake_attribute_deposit(conn, chain, address, tx_sid, pair_index,
+                                 partition_date, amount, token_sid=None):
             weights = payers.get(tx_sid, [])
             total = sum(weight for _, weight in weights)
             return [(payer, Fraction(amount * weight, total)) for payer, weight in weights]

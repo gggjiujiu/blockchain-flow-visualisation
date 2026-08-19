@@ -107,8 +107,8 @@ def expand(
     while pending:
         spend = pending.popleft()
         recipients = attribute_spend(
-            conn, chain, spend.address, spend.tx_sid,
-            spend.partition_date, spend.amount,
+            conn, chain, spend.address, spend.tx_sid, spend.pair_index,
+            spend.partition_date, spend.amount, token_sid,
         )
 
         for recipient, share in recipients:

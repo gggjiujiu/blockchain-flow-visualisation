@@ -46,7 +46,8 @@ def stub(monkeypatch):
         onward = onward or {}
         rows = rows or {}
 
-        def fake_attribute_spend(conn, chain, address, tx_sid, partition_date, amount):
+        def fake_attribute_spend(conn, chain, address, tx_sid, pair_index,
+                                 partition_date, amount, token_sid=None):
             weights = recipients.get(tx_sid, [])
             total = sum(weight for _, weight in weights)
             drawn = amount - fee

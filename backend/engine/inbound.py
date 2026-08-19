@@ -127,8 +127,8 @@ def expand(
     while pending:
         deposit = pending.popleft()
         payers = attribute_deposit(
-            conn, chain, deposit.address, deposit.tx_sid,
-            deposit.partition_date, deposit.amount,
+            conn, chain, deposit.address, deposit.tx_sid, deposit.pair_index,
+            deposit.partition_date, deposit.amount, token_sid,
         )
         if not payers:
             edges.append(_edge(deposit, MINT, deposit.amount, STOP_MINT))
