@@ -149,11 +149,15 @@ def print_passbook(address_sid: str, entries: list[PassbookEntry]) -> None:
     print(f"Passbook for {address_sid}: {len(entries)} entries")
     if not entries:
         return
-    print(f"{'date':<12} {'block':>7} {'tx#':>4} {'pair':>5} {'net':>26}  "
+    # As wide as the token needs: a token with 18 decimals runs to 20-odd
+    # digits, and the odd one to 78.
+    net_width = max(len(str(e.net)) for e in entries)
+    print(f"{'date':<12} {'block':>7} {'tx#':>4} {'pair':>5} {'net':>{net_width}}  "
           f"{'partition':<12}  tx_sid")
     for e in entries:
         print(f"{utc_day(e.block_timestamp):<12} {e.block_number:>7} {e.tx_index:>4} "
-              f"{e.pair_index:>5} {e.net:>26}  {e.partition_date.isoformat():<12}  {e.tx_sid}")
+              f"{e.pair_index:>5} {e.net:>{net_width}}  "
+              f"{e.partition_date.isoformat():<12}  {e.tx_sid}")
 
 
 def main() -> None:

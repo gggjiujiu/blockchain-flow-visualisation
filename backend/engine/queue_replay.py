@@ -135,17 +135,21 @@ def attribute_window(
 
 
 def trace_lot_forward(
-    entries: list[PassbookEntry], replay_start: int, tx_sid: str, drain: Drain
+    entries: list[PassbookEntry], replay_start: int, tx_sid: str,
+    pair_index: int, drain: Drain,
 ) -> list[tuple[PassbookEntry, int]]:
     """Replay forward and watch one deposit being spent.
 
-    Returns the outflows that drew on the deposit tx_sid brought in, with
-    the amount each took from it, in passbook order.
+    Returns the outflows that drew on the deposit (tx_sid, pair_index)
+    brought in, with the amount each took from it, in passbook order. Both
+    halves of that name are needed: one transaction can deposit into the
+    same address more than once, and those deposits are spent separately.
 
     entries must run past that deposit, since the point is what happened
-    afterwards; the caller decides how far. The walk stops once the deposit 
-    is spent to the last unit: a drained lot leaves the queue, so no later 
+    afterwards; the caller decides how far. The walk stops once the deposit
+    is spent to the last unit: a drained lot leaves the queue, so no later
     outflow can take from it."""
+    lot_id = (tx_sid, pair_index)
     queue: list[QueueLot] = []
     taken: list[tuple[PassbookEntry, int]] = []
     deposited, spent = None, 0
@@ -153,11 +157,11 @@ def trace_lot_forward(
     for entry in entries[replay_start:]:
         if entry.net > 0:
             queue.append(_lot(entry))
-            if entry.tx_sid == tx_sid:
+            if (entry.tx_sid, entry.pair_index) == lot_id:
                 deposited = entry.net
         elif entry.net < 0:
             for source in drain(queue, -entry.net):
-                if source.tx_sid == tx_sid:
+                if (source.tx_sid, source.pair_index) == lot_id:
                     taken.append((entry, source.amount))
                     spent += source.amount
             if spent == deposited:
@@ -185,22 +189,28 @@ def verify_window(
 
     Pre-window deposits are skipped: their pre-window spending goes
     unreported, so the check would wrongly flag them. Returns one message
-    per deposit that fails, empty when all pass."""
-    spent: dict[str, int] = {}
+    per deposit that fails, empty when all pass.
+
+    Deposits are counted per (tx_sid, pair_index), since one transaction
+    can deposit into the same address more than once."""
+    spent: dict[tuple[str, int], int] = {}
     for _, breakdown in result.outflows:
         for source in breakdown:
-            spent[source.tx_sid] = spent.get(source.tx_sid, 0) + source.amount
-    left = {lot.tx_sid: lot.remaining for lot in result.final_queue}
+            lot_id = (source.tx_sid, source.pair_index)
+            spent[lot_id] = spent.get(lot_id, 0) + source.amount
+    left = {(lot.tx_sid, lot.pair_index): lot.remaining for lot in result.final_queue}
 
     messages = []
     for entry in entries:
         if entry.net <= 0 or entry.block_timestamp < window_start_ts:
             continue
-        taken, residual = spent.get(entry.tx_sid, 0), left.get(entry.tx_sid, 0)
+        lot_id = (entry.tx_sid, entry.pair_index)
+        taken, residual = spent.get(lot_id, 0), left.get(lot_id, 0)
         if taken + residual != entry.net:
             messages.append(
-                f"{entry.tx_sid}: deposited {entry.net}, spent {taken}, "
-                f"residual {residual}, off by {entry.net - taken - residual}"
+                f"{entry.tx_sid} pair {entry.pair_index}: deposited {entry.net}, "
+                f"spent {taken}, residual {residual}, "
+                f"off by {entry.net - taken - residual}"
             )
     return messages
 

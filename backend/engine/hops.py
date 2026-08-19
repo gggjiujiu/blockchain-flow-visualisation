@@ -167,7 +167,9 @@ def trace_downstream(
     ratio = Fraction(contribution, target.net)
     spent = [
         SpentPortion(outflow, taken * ratio)
-        for outflow, taken in trace_lot_forward(entries, replay_start, tx_sid, drain)
+        for outflow, taken in trace_lot_forward(
+            entries, replay_start, tx_sid, target.pair_index, drain
+        )
     ]
     return DownstreamTrail(
         spent=spent,

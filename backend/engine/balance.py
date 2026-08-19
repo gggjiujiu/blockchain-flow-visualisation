@@ -80,13 +80,18 @@ def print_balances(
     print(f"Passbook for {address_sid}: {len(entries)} entries")
     if not entries:
         return
-    print(f"{'#':>4} {'date':<12} {'block':>7} {'tx#':>4} {'net':>16} {'balance':>16}"
+    # Amounts are as wide as the token needs: a token with 18 decimals runs
+    # to 20-odd digits, and the odd one to 78.
+    net_width = max(len(str(entry.net)) for entry in entries)
+    balance_width = max(len(str(balance)) for balance in balances)
+    print(f"{'#':>4} {'date':<12} {'block':>7} {'tx#':>4} {'pair':>5}"
+          f" {'net':>{net_width}} {'balance':>{balance_width}}"
           f"  {'partition':<12}  tx_sid")
     for i, (entry, balance) in enumerate(zip(entries, balances)):
         day = utc_day(entry.block_timestamp)
         marker = "  <- zero" if balance == 0 else ""
         print(f"{i:>4} {day:<12} {entry.block_number:>7} {entry.tx_index:>4}"
-              f" {entry.net:>16} {balance:>16}"
+              f" {entry.pair_index:>5} {entry.net:>{net_width}} {balance:>{balance_width}}"
               f"  {entry.partition_date.isoformat():<12}  {entry.tx_sid}{marker}")
     if replay_start == 0:
         print("Replay start: entry 0 (never hit zero before the window)")

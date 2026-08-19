@@ -191,6 +191,34 @@ def test_the_pair_index_survives_the_queue(make_entry):
     assert [lot.pair_index for lot in result.final_queue] == [2]
 
 
+def test_two_deposits_of_one_transaction_stay_apart(make_entry):
+    # one transaction paying the address twice: 4 in pair 1, 6 in pair 2.
+    # An outflow of 5 empties the first and takes 1 of the second, and each
+    # has to be reconciled on its own rather than as one deposit of 10
+    entries = [
+        make_entry(0, 4, pair=1, tx_sid="tx"),
+        make_entry(0, 6, pair=2, tx_sid="tx"),
+        make_entry(1, -5),
+    ]
+    result = attribute_window(entries, 0, 0, drain_fifo)
+
+    [(_, breakdown)] = result.outflows
+    assert [(s.pair_index, s.amount) for s in breakdown] == [(1, 4), (2, 1)]
+    assert verify_window(entries, 0, result) == []
+
+
+def test_trace_lot_forward_follows_one_pair_only(make_entry):
+    # the same two deposits: following pair 2 must not count what the
+    # outflow took from pair 1
+    entries = [
+        make_entry(0, 4, pair=1, tx_sid="tx"),
+        make_entry(0, 6, pair=2, tx_sid="tx"),
+        make_entry(1, -5),
+    ]
+    assert trace_lot_forward(entries, 0, "tx", 2, drain_fifo) == [(entries[2], 1)]
+    assert trace_lot_forward(entries, 0, "tx", 1, drain_fifo) == [(entries[2], 4)]
+
+
 def test_harvest_keeps_only_in_window_lots(make_entry):
     # window starts at ts 200: tx0's leftover is pre-window and dropped;
     # tx2 sits exactly on the window start and is kept (>=)
@@ -245,7 +273,7 @@ def test_verify_window_reports_a_deposit_that_does_not_add_up(make_entry):
     tampered = WindowAttribution(result.outflows, [short])
 
     assert verify_window(entries, 0, tampered) == [
-        "tx0: deposited 6, spent 2, residual 3, off by 1",
+        "tx0 pair 0: deposited 6, spent 2, residual 3, off by 1",
     ]
 
 
@@ -253,14 +281,14 @@ def test_trace_lot_forward_reports_the_outflows_that_drew_on_a_deposit(make_entr
     # tx0 deposits 5, tx1 takes 2 of it and tx2 the other 3
     entries = [make_entry(0, 5), make_entry(1, -2), make_entry(2, -3)]
 
-    assert trace_lot_forward(entries, 0, "tx0", drain_fifo) == [(entries[1], 2), (entries[2], 3)]
+    assert trace_lot_forward(entries, 0, "tx0", 0, drain_fifo) == [(entries[1], 2), (entries[2], 3)]
 
 
 def test_trace_lot_forward_ignores_outflows_that_took_older_money(make_entry):
     # FIFO empties tx0 before reaching tx1, the deposit being watched
     entries = [make_entry(0, 4), make_entry(1, 5), make_entry(2, -4)]
 
-    assert trace_lot_forward(entries, 0, "tx1", drain_fifo) == []
+    assert trace_lot_forward(entries, 0, "tx1", 0, drain_fifo) == []
 
 
 def test_trace_lot_forward_stops_once_the_deposit_is_spent(make_entry):
@@ -268,4 +296,4 @@ def test_trace_lot_forward_stops_once_the_deposit_is_spent(make_entry):
     # the walk carried on, so reaching the end proves it stopped
     entries = [make_entry(0, 3), make_entry(1, -3), make_entry(2, -9)]
 
-    assert trace_lot_forward(entries, 0, "tx0", drain_fifo) == [(entries[1], 3)]
+    assert trace_lot_forward(entries, 0, "tx0", 0, drain_fifo) == [(entries[1], 3)]
