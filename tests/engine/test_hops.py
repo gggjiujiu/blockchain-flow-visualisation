@@ -24,7 +24,7 @@ def test_single_source_scaled():
     result = hops.trace_upstream(entries, "B", "tx_X", 1, 0, contribution, drain_fifo)
 
     ratio = contribution / total_outflow
-    assert result == [ScaledSource("tx_G", DAY, 0, 0, 0, deposit_amount * ratio)]
+    assert result == [ScaledSource("tx_G", DAY, 0, 0, 0, 0, deposit_amount * ratio)]
 
 
 def test_multi_source_scaled():
@@ -44,8 +44,8 @@ def test_multi_source_scaled():
 
     ratio = contribution / total_outflow
     assert result == [
-        ScaledSource("tx_E", DAY, 10, 0, 0, e_deposit * ratio),
-        ScaledSource("tx_F", DAY, 20, 0, 100, f_deposit * ratio),
+        ScaledSource("tx_E", DAY, 10, 0, 0, 0, e_deposit * ratio),
+        ScaledSource("tx_F", DAY, 20, 0, 0, 100, f_deposit * ratio),
     ]
 
 
@@ -85,7 +85,7 @@ def test_trace_upstream_tells_entries_in_one_block_apart():
     ]
     result = hops.trace_upstream(entries, "B", "tx_X", 30, 2, Fraction(5), drain_fifo)
 
-    assert result == [ScaledSource("tx_A", DAY, 30, 0, 0, Fraction(5))]
+    assert result == [ScaledSource("tx_A", DAY, 30, 0, 0, 0, Fraction(5))]
 
 
 def test_trace_upstream_rejects_a_passbook_that_ends_elsewhere():

@@ -52,6 +52,7 @@ class Deposit:
     partition_date: date
     block_number: int
     tx_index: int
+    pair_index: int
     block_timestamp: int
     amount: Fraction
     hop: int
@@ -76,6 +77,7 @@ def seed_deposits(
             partition_date=source.partition_date,
             block_number=source.block_number,
             tx_index=source.tx_index,
+            pair_index=source.pair_index,
             block_timestamp=source.block_timestamp,
             amount=Fraction(source.amount),
             hop=1,
@@ -91,6 +93,7 @@ def seed_deposits(
             partition_date=lot.partition_date,
             block_number=lot.block_number,
             tx_index=lot.tx_index,
+            pair_index=lot.pair_index,
             block_timestamp=lot.block_timestamp,
             amount=Fraction(lot.remaining),
             hop=1,
@@ -159,6 +162,7 @@ def expand(
                     partition_date=source.partition_date,
                     block_number=source.block_number,
                     tx_index=source.tx_index,
+                    pair_index=source.pair_index,
                     block_timestamp=source.block_timestamp,
                     amount=source.amount,
                     hop=deposit.hop + 1,

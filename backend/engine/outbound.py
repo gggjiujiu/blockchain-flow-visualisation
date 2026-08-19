@@ -47,6 +47,7 @@ class Spend:
     partition_date: date
     block_number: int
     tx_index: int
+    pair_index: int
     block_timestamp: int
     amount: Fraction
     hop: int
@@ -68,6 +69,7 @@ def seed_spends(window: WindowAttribution, seed_address: str) -> list[Spend]:
             partition_date=outflow.partition_date,
             block_number=outflow.block_number,
             tx_index=outflow.tx_index,
+            pair_index=outflow.pair_index,
             block_timestamp=outflow.block_timestamp,
             amount=Fraction(-outflow.net),
             hop=-1,
@@ -137,6 +139,7 @@ def expand(
                     partition_date=portion.outflow.partition_date,
                     block_number=portion.outflow.block_number,
                     tx_index=portion.outflow.tx_index,
+                    pair_index=portion.outflow.pair_index,
                     block_timestamp=portion.outflow.block_timestamp,
                     amount=portion.amount,
                     hop=spend.hop - 1,

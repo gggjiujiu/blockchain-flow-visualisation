@@ -33,7 +33,7 @@ CHAIN = MagicMock()
 def deposit(address="A", tx_sid="dep", amount=10, hop=1, event_id="out", recurse=True):
     return Deposit(
         address=address, tx_sid=tx_sid, partition_date=DAY,
-        block_number=1, tx_index=0, block_timestamp=0, amount=Fraction(amount),
+        block_number=1, tx_index=0, pair_index=0, block_timestamp=0, amount=Fraction(amount),
         hop=hop, event_id=event_id, recurse=recurse,
     )
 
@@ -66,7 +66,7 @@ def stub(monkeypatch):
             weights = sources.get(payer, [])
             total = sum(weight for _, weight in weights)
             return [
-                ScaledSource(source_tx, DAY, 0, 0, 0, Fraction(contribution * weight, total))
+                ScaledSource(source_tx, DAY, 0, 0, 0, 0, Fraction(contribution * weight, total))
                 for source_tx, weight in weights
             ]
 

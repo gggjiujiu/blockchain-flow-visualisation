@@ -26,7 +26,7 @@ CHAIN = MagicMock()
 def spend(address="A", tx_sid="out", amount=10, hop=-1, event_id="out"):
     return Spend(
         address=address, tx_sid=tx_sid, partition_date=DAY,
-        block_number=1, tx_index=0, block_timestamp=0, amount=Fraction(amount),
+        block_number=1, tx_index=0, pair_index=0, block_timestamp=0, amount=Fraction(amount),
         hop=hop, event_id=event_id,
     )
 
