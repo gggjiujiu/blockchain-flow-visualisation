@@ -63,7 +63,11 @@ def stub(monkeypatch):
                                         until_block=None, until_tx_index=None,
                                         until_pair=0, before_ts=None):
             length = rows.get(address, 1)
-            return None if length > max_rows else [f"{address} passbook"]
+            if length > max_rows:
+                return None
+            # Real entries, because expand covers shortfalls on what it
+            # reads; trace_downstream is stubbed and ignores them.
+            return [PassbookEntry(0, 0, 0, f"{address}-in", 1, 0, DAY)]
 
         def fake_trace_downstream(entries, address, tx_sid, block_number, tx_index,
                                   pair_index, contribution, drain):

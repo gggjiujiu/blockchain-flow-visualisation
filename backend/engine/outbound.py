@@ -21,6 +21,7 @@ from fractions import Fraction
 import duckdb
 
 from backend.chains import ChainInfo
+from backend.engine.balance import cover_shortfalls
 from backend.engine.counterparties import attribute_spend
 from backend.engine.datasource import fetch_bounded_passbook
 from backend.engine.edges import (
@@ -136,6 +137,12 @@ def expand(
                 )
                 if entries is None:
                     stop = STOP_HIGH_TRAFFIC
+                else:
+                    # A recipient can spend money its own passbook never
+                    # records receiving, which would strand the replay. It
+                    # draws no edge here: the question on this side is where
+                    # our money went, and that money is not ours.
+                    entries = cover_shortfalls(entries)
 
             edges.append(_edge(spend, recipient, share, stop))
             if entries is None:

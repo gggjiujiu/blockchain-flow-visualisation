@@ -20,9 +20,10 @@ import duckdb
 
 from backend import chains, db
 from backend.chains import ChainInfo
-from backend.engine.balance import find_replay_start
+from backend.engine.balance import cover_shortfalls, find_replay_start
 from backend.engine.counterparties import attribute_deposit
 from backend.engine.datasource import PassbookEntry, fetch_passbook, fetch_passbook_until
+from backend.engine.edges import is_unrecorded
 from backend.timeutil import utc_day, window_bounds
 
 
@@ -249,6 +250,10 @@ def _print_payers(
     indent: str,
 ) -> None:
     """Open the deposit's transfer and print who paid `amount` of it."""
+    if is_unrecorded(tx_sid):
+        print(f"{indent}money the data never records arriving, "
+              f"points at the unrecorded node")
+        return
     payers = attribute_deposit(conn, chain, seed_address, tx_sid, pair_index,
                                partition_date, amount, token_sid)
     if not payers:
@@ -350,10 +355,13 @@ def main() -> None:
     if args.at is not None:
         until_block, until_tx_index = args.at
         with db.connect(read_only=True) as conn:
-            entries = fetch_passbook_until(
+            # Covered the way a query covers it, so the CLI replays what a
+            # query would. A synthetic row goes in front of the outflow it
+            # covers, so the traced entry is still the last one.
+            entries = cover_shortfalls(fetch_passbook_until(
                 conn, chain, args.address, until_block, until_tx_index,
                 args.pair, token_sid=args.token,
-            )
+            ))
             if not entries:
                 raise SystemExit(f"no entry at or before block {until_block}/{until_tx_index}")
             target_index = len(entries) - 1
@@ -383,7 +391,9 @@ def main() -> None:
     window_start_ts, before_ts = window_bounds(args.window_start, args.window_end)
 
     with db.connect(read_only=True) as conn:
-        entries = fetch_passbook(conn, chain, args.address, args.token, before_ts)
+        entries = cover_shortfalls(
+            fetch_passbook(conn, chain, args.address, args.token, before_ts)
+        )
         replay_start = find_replay_start(args.address, entries, window_start_ts)
 
         result = attribute_window(entries, replay_start, window_start_ts, drain)

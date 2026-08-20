@@ -5,7 +5,7 @@ export interface Node {
   id: string
   address: string
   hop: number
-  /** "seed", "mint", "burn", or "address" */
+  /** "seed", "mint", "burn", "unrecorded", or "address" */
   kind: string
 }
 

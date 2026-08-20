@@ -23,7 +23,7 @@ from fractions import Fraction
 import duckdb
 
 from backend import chains, db
-from backend.engine.balance import find_replay_start
+from backend.engine.balance import cover_shortfalls, find_replay_start
 from backend.engine import methods
 from backend.engine.datasource import PassbookEntry, fetch_bounded_passbook
 from backend.engine.queue_replay import Drain, attribute_outflow, trace_lot_forward
@@ -261,7 +261,9 @@ def _print_upstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -
         methods.get(args.method),
     )
     if not sources:
-        print("No further sources (e.g. a mint) — terminal.")
+        # Covering leaves every spend with something behind it, so the only
+        # way back is empty is a traced portion of zero.
+        print("No further sources: the traced portion is zero.")
         return
     print(f"{args.amount} of {args.address}'s spend in {args.tx_sid} came from:")
     for source in sources:
@@ -274,8 +276,9 @@ def _bounded_passbook(
 ) -> list[PassbookEntry] | None:
     """The counterparty's passbook, bounded the way the direction needs:
     upstream stops at the traced transaction, downstream runs past it to
-    the window end. Prints why and returns None when the address is too
-    busy."""
+    the window end. Shortfalls are covered as the engine covers them, so
+    what this prints is what a query would replay. Prints why and returns
+    None when the address is too busy."""
     entries = fetch_bounded_passbook(
         conn, chains.get(args.chain), args.address, args.max_passbook_rows, args.token,
         until_block=args.block_number if until_position else None,
@@ -285,8 +288,9 @@ def _bounded_passbook(
     )
     if entries is None:
         print(f"{args.address} has more than {args.max_passbook_rows} passbook "
-              f"entries — too busy to replay.")
-    return entries
+              f"entries, too busy to replay.")
+        return None
+    return cover_shortfalls(entries)
 
 
 def _print_downstream(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> None:

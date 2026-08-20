@@ -7,9 +7,10 @@
   the payers who funded it (one edge each), then trace each payer's own
   spend in that transaction back to the deposits that funded them, which
   are the next level's deposits to open.
-- Expansion stops at a mint, at the hop limit, below the amount
-  threshold, or at a high-traffic address too costly to replay. The
-  reason is recorded on the edge that was not followed.
+- Expansion stops at a mint, at money the data never records arriving, at
+  the hop limit, below the amount threshold, or at a high-traffic address
+  too costly to replay. The reason is recorded on the edge that was not
+  followed.
 """
 
 from collections import deque
@@ -20,6 +21,7 @@ from fractions import Fraction
 import duckdb
 
 from backend.chains import ChainInfo
+from backend.engine.balance import cover_shortfalls
 from backend.engine.counterparties import attribute_deposit
 from backend.engine.datasource import fetch_bounded_passbook
 from backend.engine.edges import (
@@ -27,13 +29,16 @@ from backend.engine.edges import (
     STOP_BELOW_THRESHOLD,
     STOP_HIGH_TRAFFIC,
     STOP_HOP_LIMIT,
+    UNRECORDED,
     Edge,
     Limits,
+    is_unrecorded,
 )
 from backend.engine.hops import trace_upstream
 from backend.engine.queue_replay import Drain, WindowAttribution, harvest_residuals
 
 STOP_MINT = "mint"
+STOP_UNRECORDED = "unrecorded"
 STOP_SPENT_RESIDUAL = "partly spent residual, upstream already drawn"
 
 
@@ -126,6 +131,12 @@ def expand(
 
     while pending:
         deposit = pending.popleft()
+        if is_unrecorded(deposit.tx_sid):
+            # Money the passbook only shows being spent. There is no
+            # transfer to open and nobody to name as its payer, so it ends
+            # here, saying that much and no more.
+            edges.append(_edge(deposit, UNRECORDED, deposit.amount, STOP_UNRECORDED))
+            continue
         payers = attribute_deposit(
             conn, chain, deposit.address, deposit.tx_sid, deposit.pair_index,
             deposit.partition_date, deposit.amount, token_sid,
@@ -148,6 +159,8 @@ def expand(
                 )
                 if entries is None:
                     stop = STOP_HIGH_TRAFFIC
+                else:
+                    entries = cover_shortfalls(entries)
 
             edges.append(_edge(deposit, payer, share, stop))
             if entries is None:

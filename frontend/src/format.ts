@@ -46,6 +46,7 @@ export const utc = (seconds: number): string =>
 export const shortAddress = (address: string): string => {
   if (address === 'mint') return '⛏ mint'
   if (address === 'burn') return '🔥 burn'
+  if (address === 'unrecorded') return '❓ unrecorded'
   const text = plain(address)
   return text.length > 22
     ? `${text.slice(0, 14)}…${text.slice(-6)}`

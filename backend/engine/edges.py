@@ -19,10 +19,26 @@ from fractions import Fraction
 
 MINT = "mint"
 BURN = "burn"
+UNRECORDED = "unrecorded"
 
 STOP_HOP_LIMIT = "hop limit"
 STOP_BELOW_THRESHOLD = "below threshold"
 STOP_HIGH_TRAFFIC = "high-traffic address"
+
+
+def unrecorded_tx_sid(block_number: int, tx_index: int, pair_index: int) -> str:
+    """Name the synthetic deposit that covers a shortfall at that transfer.
+
+    A lot is identified by (tx_sid, pair_index), and a synthetic deposit
+    borrows the position of the outflow it covers, so the name is what
+    keeps it apart from the outflow and from every other synthetic one."""
+    return f"{UNRECORDED}_{block_number}_{tx_index}_{pair_index}"
+
+
+def is_unrecorded(tx_sid: str) -> bool:
+    """Whether a passbook row is one of those synthetic deposits. There is
+    no transaction to open behind it and no payer to find."""
+    return tx_sid.startswith(f"{UNRECORDED}_")
 
 
 @dataclass(frozen=True)
@@ -46,7 +62,8 @@ class Limits:
 class Edge:
     """One Sankey band: `amount` flowed from src to dst, as part of the
     causal chain of event_id. src sits one hop further from the seed than
-    dst; a src of MINT is newly minted money with no payer behind it.
+    dst; a src of MINT is newly minted money with no payer behind it, and
+    a src of UNRECORDED is money the data never records arriving.
     via_tx is the deposit that carried the money into dst, and
     partition_date/block_timestamp are when it happened. stop says why the
     outer end was not followed, None when it was: that is src going

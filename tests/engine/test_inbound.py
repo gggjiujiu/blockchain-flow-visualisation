@@ -5,13 +5,16 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.engine import inbound
+from backend.engine.datasource import PassbookEntry
 from backend.engine.edges import (
     MINT,
     STOP_BELOW_THRESHOLD,
     STOP_HIGH_TRAFFIC,
     STOP_HOP_LIMIT,
+    UNRECORDED,
     Edge,
     Limits,
+    unrecorded_tx_sid,
     verify_conservation,
 )
 from backend.engine.hops import ScaledSource
@@ -19,6 +22,7 @@ from backend.engine.methods import drain_fifo
 from backend.engine.inbound import (
     STOP_MINT,
     STOP_SPENT_RESIDUAL,
+    STOP_UNRECORDED,
     Deposit,
     expand,
     seed_deposits,
@@ -60,7 +64,11 @@ def stub(monkeypatch):
                                         until_block=None, until_tx_index=None,
                                         until_pair=0, before_ts=None):
             length = rows.get(address, 1)
-            return None if length > max_rows else [f"{address} passbook"]
+            if length > max_rows:
+                return None
+            # Real entries, because expand covers shortfalls on what it
+            # reads; trace_upstream is stubbed and ignores them.
+            return [PassbookEntry(0, 0, 0, f"{address}-in", 1, 0, DAY)]
 
         def fake_trace_upstream(entries, payer, tx_sid, block_number, tx_index,
                                 pair_index, contribution, drain):
@@ -125,6 +133,33 @@ def test_expand_mint_deposit_points_at_the_mint_node(stub):
     edges = expand(CONN, CHAIN, [deposit(amount=50)], drain_fifo)
 
     assert edges == [Edge("out", 1, MINT, "A", Fraction(50), "dep", DAY, 0, STOP_MINT)]
+
+
+def test_expand_covered_shortfall_points_at_the_unrecorded_node(stub):
+    # room for three hops, but money nobody is recorded as having sent
+    # ends the chain wherever it appears
+    stub(payers={})
+    tx_sid = unrecorded_tx_sid(1, 0, 0)
+    edges = expand(CONN, CHAIN, [deposit(tx_sid=tx_sid, amount=6)], drain_fifo,
+                   Limits(max_in_hops=3))
+
+    assert edges == [
+        Edge("out", 1, UNRECORDED, "A", Fraction(6), tx_sid, DAY, 0, STOP_UNRECORDED)
+    ]
+
+
+def test_expand_does_not_open_a_covered_shortfall(stub, monkeypatch):
+    # there is no transfer behind it to look up, so asking would be a
+    # query for a transaction that does not exist
+    stub(payers={})
+
+    def fail(*args, **kwargs):
+        raise AssertionError("an unrecorded deposit has no transfer to open")
+
+    monkeypatch.setattr(inbound, "attribute_deposit", fail)
+    edges = expand(CONN, CHAIN, [deposit(tx_sid=unrecorded_tx_sid(1, 0, 0))], drain_fifo)
+
+    assert [(edge.src, edge.stop) for edge in edges] == [(UNRECORDED, STOP_UNRECORDED)]
 
 
 def test_expand_second_hop_scales_through_the_payer(stub):
