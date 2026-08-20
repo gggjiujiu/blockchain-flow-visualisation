@@ -131,540 +131,540 @@
     {
       "source": "1:0_1payer01aaaaaaaaaa",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 100000000000,
+      "value": "100000000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 100000000000,
+          "amount": "100000000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer01_pays_seed",
-          "amount": 100000000000,
+          "amount": "100000000000",
           "block_timestamp": 1231459200
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer01aaaaaaaaaa",
-          "amount": 100000000000
+          "amount": "100000000000"
         }
       ]
     },
     {
       "source": "1:0_1payer02bbbbbbbbbb",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 30000000000,
+      "value": "30000000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 30000000000,
+          "amount": "30000000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer02_pays_seed",
-          "amount": 30000000000,
+          "amount": "30000000000",
           "block_timestamp": 1231459800
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer02bbbbbbbbbb",
-          "amount": 30000000000
+          "amount": "30000000000"
         }
       ]
     },
     {
       "source": "1:0_1payer03cccccccccc",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 10000000000,
+      "value": "10000000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 10000000000,
+          "amount": "10000000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer03_pays_seed",
-          "amount": 10000000000,
+          "amount": "10000000000",
           "block_timestamp": 1231460400
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer03cccccccccc",
-          "amount": 10000000000
+          "amount": "10000000000"
         }
       ]
     },
     {
       "source": "1:0_1payer04dddddddddd",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 3000000000,
+      "value": "3000000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 3000000000,
+          "amount": "3000000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer04_pays_seed",
-          "amount": 3000000000,
+          "amount": "3000000000",
           "block_timestamp": 1231461000
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer04dddddddddd",
-          "amount": 3000000000
+          "amount": "3000000000"
         }
       ]
     },
     {
       "source": "1:0_1payer05eeeeeeeeee",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 1000000000,
+      "value": "1000000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 1000000000,
+          "amount": "1000000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer05_pays_seed",
-          "amount": 1000000000,
+          "amount": "1000000000",
           "block_timestamp": 1231461600
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer05eeeeeeeeee",
-          "amount": 1000000000
+          "amount": "1000000000"
         }
       ]
     },
     {
       "source": "1:0_1payer06ffffffffff",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 300000000,
+      "value": "300000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 300000000,
+          "amount": "300000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer06_pays_seed",
-          "amount": 300000000,
+          "amount": "300000000",
           "block_timestamp": 1231462200
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer06ffffffffff",
-          "amount": 300000000
+          "amount": "300000000"
         }
       ]
     },
     {
       "source": "1:0_1payer07gggggggggg",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 100000000,
+      "value": "100000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 100000000,
+          "amount": "100000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer07_pays_seed",
-          "amount": 100000000,
+          "amount": "100000000",
           "block_timestamp": 1231462800
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer07gggggggggg",
-          "amount": 100000000
+          "amount": "100000000"
         }
       ]
     },
     {
       "source": "1:0_1payer08hhhhhhhhhh",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 30000000,
+      "value": "30000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 30000000,
+          "amount": "30000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer08_pays_seed",
-          "amount": 30000000,
+          "amount": "30000000",
           "block_timestamp": 1231463400
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer08hhhhhhhhhh",
-          "amount": 30000000
+          "amount": "30000000"
         }
       ]
     },
     {
       "source": "1:0_1payer09iiiiiiiiii",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 10000000,
+      "value": "10000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 10000000,
+          "amount": "10000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer09_pays_seed",
-          "amount": 10000000,
+          "amount": "10000000",
           "block_timestamp": 1231464000
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer09iiiiiiiiii",
-          "amount": 10000000
+          "amount": "10000000"
         }
       ]
     },
     {
       "source": "1:0_1payer10jjjjjjjjjj",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 3000000,
+      "value": "3000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 3000000,
+          "amount": "3000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer10_pays_seed",
-          "amount": 3000000,
+          "amount": "3000000",
           "block_timestamp": 1231464600
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer10jjjjjjjjjj",
-          "amount": 3000000
+          "amount": "3000000"
         }
       ]
     },
     {
       "source": "1:0_1payer11aaaaaaaaaa",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 1000000,
+      "value": "1000000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 1000000,
+          "amount": "1000000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer11_pays_seed",
-          "amount": 1000000,
+          "amount": "1000000",
           "block_timestamp": 1231465200
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer11aaaaaaaaaa",
-          "amount": 1000000
+          "amount": "1000000"
         }
       ]
     },
     {
       "source": "1:0_1payer12bbbbbbbbbb",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 300000,
+      "value": "300000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 300000,
+          "amount": "300000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer12_pays_seed",
-          "amount": 300000,
+          "amount": "300000",
           "block_timestamp": 1231465800
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer12bbbbbbbbbb",
-          "amount": 300000
+          "amount": "300000"
         }
       ]
     },
     {
       "source": "1:0_1payer13cccccccccc",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 100000,
+      "value": "100000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 100000,
+          "amount": "100000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer13_pays_seed",
-          "amount": 100000,
+          "amount": "100000",
           "block_timestamp": 1231466400
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer13cccccccccc",
-          "amount": 100000
+          "amount": "100000"
         }
       ]
     },
     {
       "source": "1:0_1payer14dddddddddd",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 30000,
+      "value": "30000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 30000,
+          "amount": "30000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer14_pays_seed",
-          "amount": 30000,
+          "amount": "30000",
           "block_timestamp": 1231467000
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer14dddddddddd",
-          "amount": 30000
+          "amount": "30000"
         }
       ]
     },
     {
       "source": "1:0_1payer15eeeeeeeeee",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 10000,
+      "value": "10000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 10000,
+          "amount": "10000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer15_pays_seed",
-          "amount": 10000,
+          "amount": "10000",
           "block_timestamp": 1231467600
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer15eeeeeeeeee",
-          "amount": 10000
+          "amount": "10000"
         }
       ]
     },
     {
       "source": "1:0_1payer16ffffffffff",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 3000,
+      "value": "3000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 3000,
+          "amount": "3000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer16_pays_seed",
-          "amount": 3000,
+          "amount": "3000",
           "block_timestamp": 1231468200
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer16ffffffffff",
-          "amount": 3000
+          "amount": "3000"
         }
       ]
     },
     {
       "source": "1:0_1payer17gggggggggg",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 1000,
+      "value": "1000",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 1000,
+          "amount": "1000",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer17_pays_seed",
-          "amount": 1000,
+          "amount": "1000",
           "block_timestamp": 1231468800
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer17gggggggggg",
-          "amount": 1000
+          "amount": "1000"
         }
       ]
     },
     {
       "source": "1:0_1payer18hhhhhhhhhh",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 300,
+      "value": "300",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 300,
+          "amount": "300",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer18_pays_seed",
-          "amount": 300,
+          "amount": "300",
           "block_timestamp": 1231469400
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer18hhhhhhhhhh",
-          "amount": 300
+          "amount": "300"
         }
       ]
     },
     {
       "source": "1:0_1payer19iiiiiiiiii",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 100,
+      "value": "100",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 100,
+          "amount": "100",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer19_pays_seed",
-          "amount": 100,
+          "amount": "100",
           "block_timestamp": 1231470000
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer19iiiiiiiiii",
-          "amount": 100
+          "amount": "100"
         }
       ]
     },
     {
       "source": "1:0_1payer20jjjjjjjjjj",
       "target": "0:0_1seedw5t3g9h2l4pc",
-      "value": 30,
+      "value": "30",
       "event_id": "tx_seed_spend_01",
       "hop": 1,
       "stops": [
         {
           "reason": "hop limit",
-          "amount": 30,
+          "amount": "30",
           "count": 1
         }
       ],
       "details": [
         {
           "via_tx": "tx_payer20_pays_seed",
-          "amount": 30,
+          "amount": "30",
           "block_timestamp": 1231470600
         }
       ],
       "origins": [
         {
           "origin": "1:0_1payer20jjjjjjjjjj",
-          "amount": 30
+          "amount": "30"
         }
       ]
     }

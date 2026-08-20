@@ -15,6 +15,7 @@ from backend.sankey.assemble import (
     LinkDetail,
     LinkOrigin,
     LinkStop,
+    amount_text,
     assemble,
     origin_share,
     to_dict,
@@ -38,9 +39,9 @@ def test_one_edge_becomes_one_link_between_two_nodes():
 
     assert set(graph.nodes) == {Node("0:A", "A", 0, "seed"), Node("1:B", "B", 1, "address")}
     assert graph.links == [Link(
-        source="1:B", target="0:A", value=10.0, event_id="ev", hop=1, stops=[],
-        details=[LinkDetail("dep", 10.0, 100)],
-        origins=[LinkOrigin("1:B", 10.0)],
+        source="1:B", target="0:A", value="10", event_id="ev", hop=1, stops=[],
+        details=[LinkDetail("dep", "10", 100)],
+        origins=[LinkOrigin("1:B", "10")],
     )]
 
 
@@ -54,9 +55,9 @@ def test_same_payer_twice_in_one_event_merges_into_one_band():
     graph = assemble(edges)
 
     assert graph.links == [Link(
-        source="1:B", target="0:A", value=24.0, event_id="ev", hop=1, stops=[],
-        details=[LinkDetail("dep2", 23.0, 200), LinkDetail("dep1", 1.0, 100)],
-        origins=[LinkOrigin("1:B", 24.0)],
+        source="1:B", target="0:A", value="24", event_id="ev", hop=1, stops=[],
+        details=[LinkDetail("dep2", "23", 200), LinkDetail("dep1", "1", 100)],
+        origins=[LinkOrigin("1:B", "24")],
     )]
 
 
@@ -66,7 +67,7 @@ def test_different_events_stay_apart_between_the_same_pair():
     graph = assemble(edges)
 
     assert {(link.event_id, link.value) for link in graph.links} == {
-        ("ev1", 2.0), ("ev2", 4.0),
+        ("ev1", "2"), ("ev2", "4"),
     }
 
 
@@ -80,8 +81,8 @@ def test_a_followed_share_and_a_stopped_one_stay_apart():
     graph = assemble(edges)
 
     assert {(link.value, tuple(link.stops)) for link in graph.links} == {
-        (9.0, ()),
-        (1.0, (LinkStop(STOP_BELOW_THRESHOLD, 1.0, 1),)),
+        ("9", ()),
+        ("1", (LinkStop(STOP_BELOW_THRESHOLD, "1", 1),)),
     }
 
 
@@ -97,10 +98,10 @@ def test_two_stop_reasons_merge_into_one_band():
     graph = assemble(edges)
 
     assert len(graph.links) == 1
-    assert graph.links[0].value == 11.0
+    assert graph.links[0].value == "11"
     assert graph.links[0].stops == [
-        LinkStop(STOP_HIGH_TRAFFIC, 10.0, 2),
-        LinkStop(STOP_BELOW_THRESHOLD, 1.0, 1),
+        LinkStop(STOP_HIGH_TRAFFIC, "10", 2),
+        LinkStop(STOP_BELOW_THRESHOLD, "1", 1),
     ]
 
 
@@ -144,7 +145,7 @@ def test_a_band_carries_the_origins_behind_it():
     paid_to_seed = next(link for link in graph.links if link.target == "0:A")
 
     assert paid_to_seed.origins == [
-        LinkOrigin("2:X", 8.0), LinkOrigin("2:Y", 2.0),
+        LinkOrigin("2:X", "8"), LinkOrigin("2:Y", "2"),
     ]
 
 
@@ -163,7 +164,7 @@ def test_the_blend_carries_into_every_band_an_address_pays():
     paid_to_seed = [link for link in graph.links if link.target == "0:A"]
 
     for link in paid_to_seed:
-        assert link.origins == [LinkOrigin("2:X", 4.0), LinkOrigin("2:Y", 1.0)]
+        assert link.origins == [LinkOrigin("2:X", "4"), LinkOrigin("2:Y", "1")]
 
 
 def test_an_origin_reaches_across_three_hops():
@@ -175,7 +176,7 @@ def test_an_origin_reaches_across_three_hops():
     graph = assemble(edges)
     paid_to_seed = next(link for link in graph.links if link.target == "0:A")
 
-    assert paid_to_seed.origins == [LinkOrigin("3:D", 6.0)]
+    assert paid_to_seed.origins == [LinkOrigin("3:D", "6")]
 
 
 def test_events_do_not_borrow_each_other_s_origins():
@@ -189,8 +190,8 @@ def test_events_do_not_borrow_each_other_s_origins():
     graph = assemble(edges)
     by_event = {link.event_id: link for link in graph.links if link.target == "0:A"}
 
-    assert by_event["ev1"].origins == [LinkOrigin("2:X", 4.0)]
-    assert by_event["ev2"].origins == [LinkOrigin("2:Y", 6.0)]
+    assert by_event["ev1"].origins == [LinkOrigin("2:X", "4")]
+    assert by_event["ev2"].origins == [LinkOrigin("2:Y", "6")]
 
 
 def test_a_mint_is_an_origin():
@@ -201,7 +202,7 @@ def test_a_mint_is_an_origin():
     graph = assemble(edges)
     paid_to_seed = next(link for link in graph.links if link.target == "0:A")
 
-    assert paid_to_seed.origins == [LinkOrigin("2:mint", 50.0)]
+    assert paid_to_seed.origins == [LinkOrigin("2:mint", "50")]
 
 
 def test_a_stopped_share_starts_where_it_stopped():
@@ -217,8 +218,8 @@ def test_a_stopped_share_starts_where_it_stopped():
     followed = next(link for link in to_seed if not link.stops)
     stopped = next(link for link in to_seed if link.stops)
 
-    assert followed.origins == [LinkOrigin("2:X", 9.0)]
-    assert stopped.origins == [LinkOrigin("1:B", 1.0)]
+    assert followed.origins == [LinkOrigin("2:X", "9")]
+    assert stopped.origins == [LinkOrigin("1:B", "1")]
 
 
 def test_origin_share_of_a_stopped_edge_is_its_own_payer():
@@ -244,7 +245,7 @@ def test_an_origin_reaches_across_the_seed_into_the_outbound_side():
     graph = assemble(edges)
     outbound_link = next(link for link in graph.links if link.target == "-1:R")
 
-    assert outbound_link.origins == [LinkOrigin("1:X", 6.0)]
+    assert outbound_link.origins == [LinkOrigin("1:X", "6")]
 
 
 def test_origin_share_with_nothing_upstream_is_its_own_payer():
@@ -267,10 +268,10 @@ def test_origin_share_stays_exact_when_the_split_does_not_divide():
     assert sum(share.values()) == 1
 
 
-def test_fractional_amounts_become_floats():
+def test_fractional_amounts_keep_sub_unit_digits():
     graph = assemble([edge(amount=Fraction(23, 24))])
 
-    assert graph.links[0].value == 23 / 24
+    assert graph.links[0].value == "0.958333"
 
 
 def test_to_dict_is_json_shaped():
@@ -279,11 +280,11 @@ def test_to_dict_is_json_shaped():
 
     assert {"id": "0:A", "address": "A", "hop": 0, "kind": "seed"} in data["nodes"]
     assert data["links"][0]["details"] == [
-        {"via_tx": "dep", "amount": 10.0, "block_timestamp": 100},
+        {"via_tx": "dep", "amount": "10", "block_timestamp": 100},
     ]
-    assert data["links"][0]["origins"] == [{"origin": "1:B", "amount": 10.0}]
+    assert data["links"][0]["origins"] == [{"origin": "1:B", "amount": "10"}]
     assert data["links"][0]["stops"] == [
-        {"reason": STOP_HOP_LIMIT, "amount": 10.0, "count": 1},
+        {"reason": STOP_HOP_LIMIT, "amount": "10", "count": 1},
     ]
 
 
@@ -291,3 +292,19 @@ def test_empty_edge_list():
     graph = assemble([])
 
     assert (graph.nodes, graph.links) == ([], [])
+
+
+def test_amount_text_keeps_a_whole_number_whole():
+    assert amount_text(Fraction(60_000_000_000_000_000_000)) == "60000000000000000000"
+
+
+def test_amount_text_cuts_rather_than_rounds():
+    # 7/3 is 2.333...; the digits past the sixth go, they do not round up
+    assert amount_text(Fraction(7, 3)) == "2.333333"
+    assert amount_text(Fraction(1, 8)) == "0.125"
+
+
+def test_amount_text_never_reports_a_positive_amount_as_nothing():
+    # the front end divides by a band's own amount, so zero would break it
+    assert amount_text(Fraction(1, 10**9)) == "0.000001"
+    assert amount_text(Fraction(0)) == "0"

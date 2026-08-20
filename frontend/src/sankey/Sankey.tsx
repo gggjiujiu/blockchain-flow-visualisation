@@ -7,9 +7,10 @@ import {
 } from 'd3-sankey'
 import { select } from 'd3-selection'
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom'
-import { isOthers, type OthersLink } from './aggregate'
+import { isOthers } from './aggregate'
+import { descending } from './origins'
 import { blend, type Naming, type Palette } from './colour'
-import { btc, btcAmount, plain, shortAddress, shortId, utc } from '../format'
+import { approx, btc, btcAmount, plain, shortAddress, shortId, utc } from '../format'
 import type { Link, Node } from '../types'
 
 // d3-sankey only computes: it annotates the data with coordinates and
@@ -49,8 +50,13 @@ const ZOOM_RANGE: [number, number] = [0.01, 8]
 // the edge.
 const FIT_PADDING = 24
 
-type LayoutNode = SankeyNode<Node, Link>
-type LayoutLink = SankeyLink<Node, Link>
+// What the layout is handed. It works in numbers, and a band's width is
+// a few hundred pixels however many digits its amount has, so `value` is
+// an approximation of the amount and `total` is the amount itself, which
+// is what anything on screen is written from.
+type LayoutInput = Omit<Link, 'value'> & { value: number; total: bigint }
+type LayoutNode = SankeyNode<Node, LayoutInput>
+type LayoutLink = SankeyLink<Node, LayoutInput>
 
 interface Props {
   /** Already rolled up, and both non-empty. Deciding what to show belongs
@@ -154,7 +160,7 @@ export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: 
     // right. Letting the layout work it out instead would put a payer we
     // simply stopped following in the leftmost column, as if it were a
     // source.
-    const generator = sankey<Node, Link>()
+    const generator = sankey<Node, LayoutInput>()
       .nodeId((node) => node.id)
       .nodeAlign((node) => maxHop - node.hop)
       .nodeWidth(NODE_WIDTH)
@@ -167,13 +173,38 @@ export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: 
     // The layout mutates what it is given, so hand it a copy.
     const graph = generator({
       nodes: nodes.map((node) => ({ ...node })),
-      links: links.map((link) => ({ ...link })),
+      links: links.map((link) => ({
+        ...link,
+        value: approx(link.value),
+        total: link.value,
+      })),
     })
 
-    return { ...graph, width, height }
+    // The layout adds up each node's own total, but in numbers. Adding it
+    // up again here keeps the figure on a node's label exact, and it is
+    // the same rule the layout uses: a node carries whatever is the larger
+    // of what reaches it and what leaves it.
+    const into = new Map<string, bigint>()
+    const outOf = new Map<string, bigint>()
+    for (const link of links) {
+      outOf.set(link.source, (outOf.get(link.source) ?? 0n) + link.value)
+      into.set(link.target, (into.get(link.target) ?? 0n) + link.value)
+    }
+    const totals = new Map<string, bigint>(
+      nodes.map((node) => {
+        const arrived = into.get(node.id) ?? 0n
+        const left = outOf.get(node.id) ?? 0n
+        return [node.id, arrived > left ? arrived : left]
+      }),
+    )
+
+    return { ...graph, width, height, totals }
   }, [nodes, links])
 
-  const path = sankeyLinkHorizontal<Node, Link>()
+  const path = sankeyLinkHorizontal<Node, LayoutInput>()
+  // Held apart from the menu because narrowing does not survive into the
+  // handler below, the menu being state rather than a local.
+  const bundle = menu !== null && isOthers(menu.link) ? menu.link : null
   // Hover to follow a chain, click to keep it lit.
   const lit =
     hovered !== null && 'event_id' in hovered ? hovered.event_id : pinned
@@ -352,7 +383,7 @@ export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: 
           ('event_id' in hovered ? (
             <LinkTip link={hovered} naming={naming} />
           ) : (
-            <NodeTip node={hovered} />
+            <NodeTip node={hovered} total={layout.totals.get(hovered.id) ?? 0n} />
           ))}
       </div>
 
@@ -367,11 +398,11 @@ export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: 
           <button type="button" onClick={() => openDetail(menu.link)}>
             Show details
           </button>
-          {isOthers(menu.link) && (
+          {bundle !== null && (
             <button
               type="button"
               onClick={() => {
-                onOpenBundle((menu.link as OthersLink).groupKey)
+                onOpenBundle(bundle.groupKey)
                 setMenu(null)
               }}
             >
@@ -404,12 +435,12 @@ export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: 
   )
 }
 
-function NodeTip({ node }: { node: LayoutNode }) {
+function NodeTip({ node, total }: { node: LayoutNode; total: bigint }) {
   return (
     <>
       <b>{node.address}</b>
       <div className="dim">
-        hop {node.hop} · {btc(node.value ?? 0)}
+        hop {node.hop} · {btc(total)}
       </div>
     </>
   )
@@ -419,7 +450,7 @@ function NodeTip({ node }: { node: LayoutNode }) {
  * carried. Usually one; downstream a single spend can move two portions
  * that were traced separately, and then the stopped table's count reads
  * as more than there are transactions listed here. */
-type Deposit = { block_timestamp: number; amount: number; parts: number }
+type Deposit = { block_timestamp: number; amount: bigint; parts: number }
 
 /** How many lines of each list the tooltip shows before saying how much it
  * is leaving out. A glance is what the tooltip is for; the whole of it is
@@ -445,19 +476,19 @@ function summarise(link: LayoutLink) {
     const seen = byTx.get(detail.via_tx)
     byTx.set(detail.via_tx, {
       block_timestamp: detail.block_timestamp,
-      amount: (seen?.amount ?? 0) + detail.amount,
+      amount: (seen?.amount ?? 0n) + detail.amount,
       parts: (seen?.parts ?? 0) + 1,
     })
   }
 
-  const byOrigin = new Map<string, number>()
+  const byOrigin = new Map<string, bigint>()
   for (const origin of link.origins) {
-    byOrigin.set(origin.origin, (byOrigin.get(origin.origin) ?? 0) + origin.amount)
+    byOrigin.set(origin.origin, (byOrigin.get(origin.origin) ?? 0n) + origin.amount)
   }
 
   return {
-    origins: [...byOrigin].sort((a, b) => b[1] - a[1]),
-    deposits: [...byTx].sort((a, b) => b[1].amount - a[1].amount),
+    origins: [...byOrigin].sort((a, b) => descending(a[1], b[1])),
+    deposits: [...byTx].sort((a, b) => descending(a[1].amount, b[1].amount)),
   }
 }
 
@@ -471,10 +502,15 @@ const originName = (id: string, naming: Naming): string =>
 const endAddress = (end: LayoutLink['source']): string =>
   plain(typeof end === 'object' ? (end as LayoutNode).address : String(end))
 
+/** How much of a band one of its parts is. A proportion is written to one
+ * decimal place, far coarser than anything a number loses, so this is one
+ * of the few places an amount is allowed to become one. */
+const shareOf = (amount: bigint, whole: bigint): string =>
+  `${(whole === 0n ? 0 : (approx(amount) / approx(whole)) * 100).toFixed(1)}%`
+
 function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
   const { origins, deposits } = summarise(link)
-  const value = link.value ?? 1
-  const share = (amount: number) => `${((amount / value) * 100).toFixed(1)}%`
+  const share = (amount: bigint) => shareOf(amount, link.total)
 
   // What is left out is worth a line of its own: how many, and how much
   // they come to. Most of the time that total answers the question, and
@@ -482,11 +518,11 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
   const hiddenStops = link.stops.slice(TIP_ROWS)
   const hiddenOrigins = origins.slice(TIP_ROWS)
   const hiddenDeposits = deposits.slice(TIP_ROWS)
-  const sum = (amounts: number[]) => amounts.reduce((a, b) => a + b, 0)
+  const sum = (amounts: bigint[]) => amounts.reduce((a, b) => a + b, 0n)
 
   return (
     <>
-      <b>{btc(link.value ?? 0)}</b>
+      <b>{btc(link.total)}</b>
       <div className="dim">event {shortId(link.event_id)}</div>
 
       {/* Every section is a heading, then its column names, then the rows,
@@ -561,11 +597,11 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
  * its own so a long one cannot bury the other, and nothing shortened. */
 function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
   const { origins, deposits } = summarise(link)
-  const value = link.value ?? 1
+  const share = (amount: bigint) => shareOf(amount, link.total)
 
   return (
     <>
-      <h2>{btc(link.value ?? 0)}</h2>
+      <h2>{btc(link.total)}</h2>
       <dl className="detail-head">
         <dt>from</dt>
         <dd>{endAddress(link.source)}</dd>
@@ -589,7 +625,7 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
                   <span className="id">{stop.reason}</span>
                   <span className="dim">
                     {stop.count} · {btcAmount(stop.amount)} ·{' '}
-                    {((stop.amount / value) * 100).toFixed(1)}%
+                    {share(stop.amount)}
                   </span>
                 </li>
               ))}
@@ -611,7 +647,7 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
                 <span className="id">{originName(id, naming)}</span>
                 <span className="dim">
                   {naming.hop(id)} · {btcAmount(amount)} ·{' '}
-                  {((amount / value) * 100).toFixed(1)}%
+                  {share(amount)}
                 </span>
               </li>
             ))}

@@ -18,23 +18,28 @@ import type { Link } from '../types'
  * every band instead would count the same satoshi again at each hop it
  * travels, and rank long chains above big ones.
  */
-export function originTotals(links: Link[]): [string, number][] {
-  const totals = new Map<string, number>()
+export function originTotals(links: Link[]): [string, bigint][] {
+  const totals = new Map<string, bigint>()
   for (const link of links) {
     for (const origin of link.origins) {
       if (origin.origin !== link.source) continue
-      totals.set(origin.origin, (totals.get(origin.origin) ?? 0) + origin.amount)
+      totals.set(origin.origin, (totals.get(origin.origin) ?? 0n) + origin.amount)
     }
   }
-  return [...totals].sort((a, b) => b[1] - a[1])
+  return [...totals].sort((a, b) => descending(a[1], b[1]))
 }
+
+/** Largest first. Subtracting would give a BigInt, and a comparator has to
+ * answer with a number. */
+export const descending = (a: bigint, b: bigint): number =>
+  a < b ? 1 : a > b ? -1 : 0
 
 /** One address, with every hop it is an origin at added together. */
 export interface AddressTotal {
   address: string
   /** The hops it is an origin at, in order, almost always just one. */
   hops: number[]
-  total: number
+  total: bigint
 }
 
 /**
@@ -48,7 +53,7 @@ export interface AddressTotal {
  * which is the usual case.
  */
 export function byAddress(
-  totals: [string, number][],
+  totals: [string, bigint][],
   addressOf: (id: string) => string,
   hopOf: (id: string) => number | undefined,
 ): AddressTotal[] {
@@ -59,14 +64,14 @@ export function byAddress(
     const hops = seen?.hops ?? []
     const hop = hopOf(id)
     if (hop !== undefined) hops.push(hop)
-    merged.set(address, { address, hops, total: (seen?.total ?? 0) + amount })
+    merged.set(address, { address, hops, total: (seen?.total ?? 0n) + amount })
   }
   // The hops are listed so a merged row can be looked up in the list that
   // keeps them apart, so they are ordered the way that list is: outermost
   // first.
   for (const entry of merged.values()) entry.hops.sort((a, b) => b - a)
   return [...merged.values()].sort(
-    (a, b) => b.total - a.total || a.address.localeCompare(b.address),
+    (a, b) => descending(a.total, b.total) || a.address.localeCompare(b.address),
   )
 }
 
@@ -76,10 +81,11 @@ export interface SizeBand {
   /** The power of ten the band starts at, in BTC. 0 is 1 to 10 BTC. */
   exponent: number
   count: number
-  total: number
+  total: bigint
 }
 
-const SATOSHI = 1e8
+/** Millionths of a satoshi in one coin. */
+const PER_COIN = 1e14
 
 /**
  * Origins grouped by order of magnitude, largest band first, with empty
@@ -89,12 +95,15 @@ const SATOSHI = 1e8
  * orders of magnitude, from thousands of BTC down to dust, so ten equal
  * slices would put everything but the largest few in the first one.
  */
-export function bySize(totals: [string, number][]): SizeBand[] {
+export function bySize(totals: [string, bigint][]): SizeBand[] {
   const bands = new Map<number, SizeBand>()
   for (const [, amount] of totals) {
-    if (amount <= 0) continue
-    const exponent = Math.floor(Math.log10(amount / SATOSHI))
-    const band = bands.get(exponent) ?? { exponent, count: 0, total: 0 }
+    if (amount <= 0n) continue
+    // Which band an amount lands in is a question about its magnitude, so
+    // the digits a number drops do not matter here. The band's total is
+    // added up exactly all the same, since that is a figure on screen.
+    const exponent = Math.floor(Math.log10(Number(amount) / PER_COIN))
+    const band = bands.get(exponent) ?? { exponent, count: 0, total: 0n }
     bands.set(exponent, {
       exponent,
       count: band.count + 1,

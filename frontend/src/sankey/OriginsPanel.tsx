@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { OTHER, type Naming, type Palette } from './colour'
 import { byAddress, bySize } from './origins'
-import { btc, btcAmount, plain, shortId } from '../format'
+import { approx, btc, btcAmount, plain, shortId } from '../format'
 
 interface Props {
   /** Colours and rankings for the whole query. */
@@ -29,9 +29,10 @@ const name = (id: string, naming: Naming): string =>
   naming.isMint(id) ? '⛏ mint' : plain(naming.address(id))
 
 /** "1 BTC to 10 BTC" and so on, written from the power of ten it starts
- * at. */
+ * at. The exponent counts coins, and an amount counts millionths of a
+ * satoshi, which is the fourteen the powers are shifted by. */
 const bandLabel = (exponent: number): string =>
-  `${btc(10 ** exponent * 1e8)} to ${btc(10 ** (exponent + 1) * 1e8)}`
+  `${btc(10n ** BigInt(exponent + 14))} to ${btc(10n ** BigInt(exponent + 15))}`
 
 export default function OriginsPanel({ palette, naming }: Props) {
   const [open, setOpen] = useState(false)
@@ -49,11 +50,13 @@ export default function OriginsPanel({ palette, naming }: Props) {
   // places down the list would name the wrong ones.
   const coloured = palette.ranked.filter(([id]) => palette.colours.get(id) !== OTHER)
   const greyed = palette.ranked.filter(([id]) => palette.colours.get(id) === OTHER)
-  const greyedTotal = greyed.reduce((sum, [, amount]) => sum + amount, 0)
+  const greyedTotal = greyed.reduce((sum, [, amount]) => sum + amount, 0n)
   const bands = bySize(palette.ranked)
   const addresses = byAddress(palette.ranked, naming.address, naming.hop)
-  const share = (amount: number) =>
-    `${((amount / (palette.total || 1)) * 100).toFixed(1)}%`
+  // A proportion is written to one decimal place, so turning the amounts
+  // into numbers here costs nothing that reaches the page.
+  const share = (amount: bigint) =>
+    `${(palette.total === 0n ? 0 : (approx(amount) / approx(palette.total)) * 100).toFixed(1)}%`
 
   return (
     <>

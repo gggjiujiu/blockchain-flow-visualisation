@@ -1,28 +1,57 @@
 // Turning the raw values into what the picture shows.
+//
+// An amount is held as a whole number of millionths of the chain's
+// smallest unit, in a BigInt. Two things force that shape. A token with
+// 18 decimals runs past what a JavaScript number holds exactly, so the
+// last digits of an ordinary transfer would be noise; and a share of a
+// band can be a fraction of a smallest unit, being a ratio of one rather
+// than an amount that ever moved by itself, so whole smallest units are
+// not fine enough either. Millionths is what the backend sends, and
+// BigInt keeps every digit of it.
 
-/** One satoshi, the smallest amount the chain can name. */
-const SMALLEST = '0.00000001'
+/** Millionths of a smallest unit in one smallest unit. */
+const MILLIONTHS = 1_000_000n
+
+/** How many decimals one coin is divided into. Bitcoin's eight for now;
+ * an ERC-20 token names its own and will pass it in. */
+const DECIMALS = 8
+
+/** An amount as it arrives from the backend: a decimal count of smallest
+ * units, with up to six decimals. Read by moving the point rather than by
+ * multiplying, since multiplying would mean going through a number first
+ * and losing the digits this is here to keep. */
+export const parseAmount = (text: string): bigint => {
+  const [whole, fraction = ''] = text.split('.')
+  return BigInt(whole + fraction.padEnd(6, '0').slice(0, 6))
+}
 
 /**
- * Satoshi to BTC, trailing zeros trimmed: 2400000000 -> "24". For lists
- * whose column heading already names the unit.
+ * An amount in coins, trailing zeros trimmed: 24 BTC reads "24". For
+ * lists whose column heading already names the unit.
  *
- * A share of a band can be a fraction of a satoshi, being a ratio of one
- * rather than an amount that ever moved by itself. Rounding those to zero
- * would read as no money at all, so they are reported as less than the
- * smallest amount there is.
- *
- * The zeros are trimmed off the text rather than by turning it back into
- * a number, which writes anything below a millionth in exponent form: ten
- * satoshi would read as 1e-7.
+ * Anything below one smallest unit is reported as less than one rather
+ * than rounded away, which would read as no money at all. Everything else
+ * is cut at the last decimal the coin has, matching how the backend cut
+ * it, so the parts of a band never add up past the band.
  */
-export const btcAmount = (satoshi: number): string => {
-  if (satoshi > 0 && satoshi < 1) return `<${SMALLEST}`
-  return (satoshi / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')
+export const btcAmount = (millionths: bigint, decimals: number = DECIMALS): string => {
+  if (millionths > 0n && millionths < MILLIONTHS) {
+    return `<0.${'0'.repeat(decimals - 1)}1`
+  }
+  const per = MILLIONTHS * 10n ** BigInt(decimals)
+  const whole = millionths / per
+  const rest = (millionths % per) / MILLIONTHS
+  const fraction = rest.toString().padStart(decimals, '0').replace(/0+$/, '')
+  return fraction === '' ? whole.toString() : `${whole}.${fraction}`
 }
 
 /** The same carrying its unit, for wherever nothing else names it. */
-export const btc = (satoshi: number): string => `${btcAmount(satoshi)} BTC`
+export const btc = (millionths: bigint): string => `${btcAmount(millionths)} BTC`
+
+/** An amount as a number, for the geometry and the colours. Exactness is
+ * pointless there: a band is a few hundred pixels wide however many
+ * digits its amount has. Never use it for anything the reader reads. */
+export const approx = (millionths: bigint): number => Number(millionths) / 1e6
 
 /**
  * An address or transaction as it is worth reading: without the prefix

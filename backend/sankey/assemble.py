@@ -11,8 +11,9 @@
   front end colours it by. An origin is an address we stopped tracing at;
   everywhere else, what an address pays out is the same blend as what it
   took in.
-- Amounts leave as plain satoshi numbers, since JSON has no form for the
-  exact Fractions. Showing BTC is the front end's job.
+- Amounts leave as decimal text in the chain's smallest unit, see
+  amount_text. Where the decimal point goes and what the unit is called
+  is the front end's job.
 """
 
 from collections.abc import Iterable
@@ -22,12 +23,40 @@ from fractions import Fraction
 from backend.engine.edges import Edge
 from backend.sankey.nodes import Node, node_id, node_of
 
+# How much of a smallest unit an amount keeps. Well below anything a
+# picture can show; it is here so that the parts of a band still add up
+# and so that a tiny share is not reported as nothing.
+SUB_UNIT_DIGITS = 6
+
+
+def amount_text(amount: Fraction) -> str:
+    """One amount as decimal text, counted in the chain's smallest unit.
+
+    JSON has no exact form for a Fraction, and a number would be read back
+    as a float, which cannot hold a token amount: 18 decimals put an
+    everyday transfer past the 2**53 a double is exact to, and the last
+    digits shown would be noise. Text has no such limit.
+
+    Most amounts are whole units. Remainders come from tracing part of a
+    deposit, where the share is a ratio, and those keep SUB_UNIT_DIGITS
+    decimals. They are cut rather than rounded, so the parts of a band
+    never add up to more than the band. A positive amount never comes back
+    as zero, since the front end divides by a band's own amount; anything
+    below one unit is reported as such however small it is."""
+    scale = 10 ** SUB_UNIT_DIGITS
+    units = amount.numerator * scale // amount.denominator
+    if units == 0 and amount > 0:
+        units = 1
+    digits = str(units).rjust(SUB_UNIT_DIGITS + 1, "0")
+    whole, sub = digits[:-SUB_UNIT_DIGITS], digits[-SUB_UNIT_DIGITS:].rstrip("0")
+    return f"{whole}.{sub}" if sub else whole
+
 
 @dataclass(frozen=True)
 class LinkDetail:
     """One deposit inside a band, listed in its tooltip."""
     via_tx: str
-    amount: float
+    amount: str
     block_timestamp: int
 
 
@@ -35,7 +64,7 @@ class LinkDetail:
 class LinkOrigin:
     """How much of a band started at one origin node."""
     origin: str
-    amount: float
+    amount: str
 
 
 @dataclass(frozen=True)
@@ -46,19 +75,19 @@ class LinkStop:
     That count can be larger than the number of deposits the band lists,
     since two expansions downstream can share one transaction."""
     reason: str
-    amount: float
+    amount: str
     count: int
 
 
 @dataclass(frozen=True)
 class Link:
-    """One band, carrying value satoshi from source to target. value is
-    the sum of its details, and of its origins, and of its stops when it
-    has any. stops says why the band was not followed further, one entry
-    per distinct reason, and is empty when it was followed."""
+    """One band, carrying value smallest units from source to target.
+    value is the sum of its details, and of its origins, and of its stops
+    when it has any. stops says why the band was not followed further, one
+    entry per distinct reason, and is empty when it was followed."""
     source: str
     target: str
-    value: float
+    value: str
     event_id: str
     hop: int
     stops: list[LinkStop]
@@ -115,31 +144,41 @@ def assemble(edges: list[Edge]) -> GraphData:
             # into = {src_node_id: amount} (key of the into is (event_id, src_hop - 1, dst_addr).)
             into[origin] = into.get(origin, Fraction(0)) + amount
 
-    links = [
-        Link(
+    # The band's own total is kept alongside it while the links are put in
+    # order: text sorts by digit, so "9" would come after "100".
+    bands: list[tuple[Fraction, Link]] = []
+    for (event_id, source, target, _followed), members in grouped.items():
+        total = sum((edges[i].amount for i in members), Fraction(0))
+        bands.append((total, Link(
             source=source,
             target=target,
-            value=float(sum(edges[i].amount for i in members)),
+            value=amount_text(total),
             event_id=event_id,
             hop=edges[members[0]].hop,
             stops=_merge_stops(edges[i] for i in members),
-            details=sorted(
-                (
-                    LinkDetail(edges[i].via_tx, float(edges[i].amount), edges[i].block_timestamp)
-                    for i in members
-                ),
-                key=lambda detail: (-detail.amount, detail.via_tx),
-            ),
+            details=[
+                LinkDetail(edges[i].via_tx, amount_text(edges[i].amount),
+                           edges[i].block_timestamp)
+                for i in sorted(members,
+                                key=lambda i: (-edges[i].amount, edges[i].via_tx))
+            ],
             origins=_merge_origins(origins[i] for i in members),
-        )
-        for (event_id, source, target, _followed), members in grouped.items()
-    ]
+        )))
 
-    links.sort(key=lambda link: (-link.value, link.source, link.target,
-                                 link.event_id, bool(link.stops)))
+    bands.sort(key=_band_order)
+    links = [link for _, link in bands]
     # Furthest hop first, the order of the columns from the left.
     nodes = sorted(seen.values(), key=lambda node: (-node.hop, node.id))
     return GraphData(nodes=nodes, links=links)
+
+
+def _band_order(band: tuple[Fraction, Link]) -> tuple:
+    """Largest band first; the rest of the key only settles ties, so that
+    one query is drawn the same way every time. The amount sorted on is
+    the exact one kept beside the link, not the text it went out as, which
+    would put "9" after "100"."""
+    total, link = band
+    return (-total, link.source, link.target, link.event_id, bool(link.stops))
 
 
 def origin_share(
@@ -153,7 +192,7 @@ def origin_share(
     amount; either way the shares add up to edge.amount."""
     if not upstream or (edge.stop is not None and edge.hop > 0):
         return {source: edge.amount}
-    total = sum(upstream.values())
+    total = sum(upstream.values(), Fraction(0))
     return {
         origin: edge.amount * amount / total
         for origin, amount in upstream.items()
@@ -173,7 +212,7 @@ def _merge_stops(members: Iterable[Edge]) -> list[LinkStop]:
         amount, count = merged.get(edge.stop, (Fraction(0), 0))
         merged[edge.stop] = (amount + edge.amount, count + 1)
     return [
-        LinkStop(reason, float(amount), count)
+        LinkStop(reason, amount_text(amount), count)
         for reason, (amount, count) in sorted(
             merged.items(), key=lambda item: (-item[1][0], item[0])
         )
@@ -188,7 +227,7 @@ def _merge_origins(shares: Iterable[dict[str, Fraction]]) -> list[LinkOrigin]:
         for origin, amount in share.items():
             merged[origin] = merged.get(origin, Fraction(0)) + amount
     return [
-        LinkOrigin(origin, float(amount))
+        LinkOrigin(origin, amount_text(amount))
         for origin, amount in sorted(merged.items(), key=lambda item: (-item[1], item[0]))
     ]
 

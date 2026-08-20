@@ -4,7 +4,7 @@ import Sankey from './sankey/Sankey'
 import { aggregate } from './sankey/aggregate'
 import OriginsPanel from './sankey/OriginsPanel'
 import { buildPalette, naming } from './sankey/colour'
-import { plain, shortAddress } from './format'
+import { parseAmount, plain, shortAddress } from './format'
 import {
   applyAppearance,
   rememberAppearance,
@@ -12,7 +12,12 @@ import {
   watchSystem,
   type Appearance,
 } from './theme'
-import { EMPTY_PARAMS, type QueryParams, type QueryResult } from './types'
+import {
+  EMPTY_PARAMS,
+  type QueryParams,
+  type QueryResult,
+  type WireGraph,
+} from './types'
 
 // A chain carrying more than one token needs the query to name which one,
 // since an address holds a separate balance in each and they are traced
@@ -64,7 +69,28 @@ async function fetchQuery(params: QueryParams): Promise<QueryResult> {
   if (!response.ok) {
     throw new Error(body.detail ?? `request failed with ${response.status}`)
   }
-  return body
+  return readAmounts(body as WireGraph)
+}
+
+/** Amounts arrive as text and become BigInts here, in one place, so that
+ * nothing downstream has to remember which form it is holding. */
+function readAmounts(graph: WireGraph): QueryResult {
+  return {
+    ...graph,
+    links: graph.links.map((link) => ({
+      ...link,
+      value: parseAmount(link.value),
+      stops: link.stops.map((stop) => ({ ...stop, amount: parseAmount(stop.amount) })),
+      details: link.details.map((detail) => ({
+        ...detail,
+        amount: parseAmount(detail.amount),
+      })),
+      origins: link.origins.map((origin) => ({
+        ...origin,
+        amount: parseAmount(origin.amount),
+      })),
+    })),
+  }
 }
 
 export default function App() {

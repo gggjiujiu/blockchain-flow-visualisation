@@ -8,6 +8,7 @@
 // depends on all of its links across every event, and deciding that
 // directly is easy to get wrong.
 
+import { descending } from './origins'
 import type { Link, LinkStop, Node } from '../types'
 
 export const OTHERS_PREFIX = 'others:'
@@ -20,7 +21,7 @@ export interface OthersLink extends Link {
   groupKey: string
 }
 
-export const isOthers = (link: Link): link is OthersLink =>
+export const isOthers = <T extends object>(link: T): link is T & OthersLink =>
   'members' in link
 
 /**
@@ -104,12 +105,12 @@ function mergeStops(members: Link[]): LinkStop[] {
     const seen = merged.get(stop.reason)
     merged.set(stop.reason, {
       reason: stop.reason,
-      amount: (seen?.amount ?? 0) + stop.amount,
+      amount: (seen?.amount ?? 0n) + stop.amount,
       count: (seen?.count ?? 0) + stop.count,
     })
   }
   return [...merged.values()].sort(
-    (a, b) => b.amount - a.amount || a.reason.localeCompare(b.reason),
+    (a, b) => descending(a.amount, b.amount) || a.reason.localeCompare(b.reason),
   )
 }
 
@@ -181,7 +182,7 @@ export function aggregate(
       kept.push(...group)
       continue
     }
-    const ranked = [...group].sort((a, b) => b.value - a.value)
+    const ranked = [...group].sort((a, b) => descending(a.value, b.value))
     kept.push(...ranked.slice(0, limit))
     rolledUp.push({ key, members: ranked.slice(limit) })
   }
@@ -189,7 +190,7 @@ export function aggregate(
   const bundles: Link[] = rolledUp
     .map(({ key, members }) => {
       const first = members[0]
-      const value = members.reduce((sum, link) => sum + link.value, 0)
+      const value = members.reduce((sum, link) => sum + link.value, 0n)
       const stand = `${OTHERS_PREFIX}${key}`
       return {
         ...first,

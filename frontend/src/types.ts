@@ -1,5 +1,10 @@
 // What /api/query returns, mirroring the dataclasses in backend/sankey.
-// Amounts are plain satoshi numbers; showing them as BTC is our job.
+//
+// On the wire an amount is decimal text counted in the chain's smallest
+// unit, because a token with 18 decimals runs past what a JSON number can
+// hold exactly. Reading the response turns each one into a BigInt of
+// millionths of that unit, which is what the types below carry and what
+// every sum is done in.
 
 export interface Node {
   id: string
@@ -12,28 +17,28 @@ export interface Node {
 /** One deposit inside a band, listed in its tooltip. */
 export interface LinkDetail {
   via_tx: string
-  amount: number
+  amount: bigint
   block_timestamp: number
 }
 
 /** How much of a band started at one origin node. */
 export interface LinkOrigin {
   origin: string
-  amount: number
+  amount: bigint
 }
 
 /** One reason a band was not followed further: how much of it stopped for
  * that reason, and how many leads went unopened. */
 export interface LinkStop {
   reason: string
-  amount: number
+  amount: bigint
   count: number
 }
 
 export interface Link {
   source: string
   target: string
-  value: number
+  value: bigint
   event_id: string
   hop: number
   /** Why the outer end was not followed, one entry per reason, empty when
@@ -46,6 +51,18 @@ export interface Link {
 export interface QueryResult {
   nodes: Node[]
   links: Link[]
+  elapsed_ms: number
+}
+
+/** The same graph as it arrives, with every amount still text. */
+export interface WireGraph {
+  nodes: Node[]
+  links: (Omit<Link, 'value' | 'stops' | 'details' | 'origins'> & {
+    value: string
+    stops: (Omit<LinkStop, 'amount'> & { amount: string })[]
+    details: (Omit<LinkDetail, 'amount'> & { amount: string })[]
+    origins: (Omit<LinkOrigin, 'amount'> & { amount: string })[]
+  })[]
   elapsed_ms: number
 }
 

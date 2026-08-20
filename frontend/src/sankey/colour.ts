@@ -2,6 +2,7 @@
 // origins, so one story keeps one colour all the way across the picture.
 
 import { lab } from 'd3-color'
+import { approx } from '../format'
 import { originTotals } from './origins'
 import type { Link, Node } from '../types'
 
@@ -39,9 +40,9 @@ export interface Palette {
   /** Origin key to colour. */
   colours: Map<string, string>
   /** Every origin of the query, largest first. */
-  ranked: [string, number][]
+  ranked: [string, bigint][]
   /** What the whole query's origins add up to. */
-  total: number
+  total: bigint
 }
 
 /** What a node id resolves to. Built from the whole query, never from what
@@ -93,7 +94,7 @@ export function buildPalette(links: Link[], naming: Naming): Palette {
   return {
     colours,
     ranked,
-    total: ranked.reduce((sum, [, amount]) => sum + amount, 0),
+    total: ranked.reduce((sum, [, amount]) => sum + amount, 0n),
   }
 }
 
@@ -102,17 +103,20 @@ export function buildPalette(links: Link[], naming: Naming): Palette {
  * in, mixed in Lab so the result reads as a real mixture rather than a
  * muddy average of RGB numbers.
  */
-export function blend(link: Link, palette: Palette): string {
+export function blend(link: Pick<Link, 'origins'>, palette: Palette): string {
   let l = 0
   let a = 0
   let b = 0
   let weight = 0
   for (const origin of link.origins) {
     const colour = lab(palette.colours.get(origin.origin) ?? OTHER)
-    l += colour.l * origin.amount
-    a += colour.a * origin.amount
-    b += colour.b * origin.amount
-    weight += origin.amount
+    // A blend is a question of proportion, and no eye can tell two mixes
+    // apart by their last digits, so the amounts come in as numbers here.
+    const share = approx(origin.amount)
+    l += colour.l * share
+    a += colour.a * share
+    b += colour.b * share
+    weight += share
   }
   if (weight === 0) return OTHER
   return lab(l / weight, a / weight, b / weight).formatHex()
