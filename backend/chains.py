@@ -7,12 +7,28 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class Unit:
+    """The unit a query's amounts are in. Both fields are None when the
+    token is unknown, which is every ERC-20 for now: the upstream registry
+    ships those columns empty."""
+    decimals: int | None
+    symbol: str | None
+
+    @property
+    def scale(self) -> int:
+        """How many smallest units make one whole one. 1 for an unknown
+        token, whose amounts are already in smallest units."""
+        return 1 if self.decimals is None else 10 ** self.decimals
+
+
+@dataclass(frozen=True)
 class ChainInfo:
     id: str          # upstream path segment, e.g. "ethereum"
     ledger_sid: str  # SID namespace used in the data, e.g. "ethereum-mainnet"
     sid_prefix: str  # address/tx SID prefix (tx_sid = "<sid_prefix>_<tx_hash>");
                      # note token SIDs use ledger_sid as prefix instead
-    unit_scale: int  # smallest units in one coin: 1 BTC is 100_000_000 satoshi.
+    decimals: int    # how far the native coin divides: 1 BTC is 10**8 satoshi
+    symbol: str      # what the native coin is called
     netted: bool     # whether a ledger row is a whole transaction's net amount
                      # (Bitcoin) or one single transfer (Ethereum)
 
@@ -30,13 +46,33 @@ class ChainInfo:
         is case sensitive, so it has to be lowered to match."""
         return f"{self.sid_prefix}_{address.lower()}"
 
+    def token_sid(self, address: str) -> str:
+        """Turn a token's contract address into the form the data uses: all
+        lower case, with ledger_sid in front.
+
+        Note the prefix is ledger_sid, not the sid_prefix an address gets."""
+        return f"{self.ledger_sid}_{address.lower()}"
+
 
 _REGISTRY: dict[str, ChainInfo] = {
     "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet",
-                          sid_prefix="1", unit_scale=10**18, netted=False),
+                          sid_prefix="1", decimals=18, symbol="ETH",
+                          netted=False),
     "bitcoin": ChainInfo(id="bitcoin", ledger_sid="bitcoin-mainnet",
-                         sid_prefix="0", unit_scale=10**8, netted=True),
+                         sid_prefix="0", decimals=8, symbol="BTC",
+                         netted=True),
 }
+
+
+def unit_for(chain: ChainInfo, token_sid: str | None) -> Unit:
+    """The unit a query reports amounts in.
+
+    Naming no token means the chain's own coin, which is every Bitcoin
+    query. A named token is unknown until the upstream token registry is
+    read."""
+    if token_sid is None:
+        return Unit(chain.decimals, chain.symbol)
+    return Unit(None, None)
 
 
 def all_ids() -> list[str]:

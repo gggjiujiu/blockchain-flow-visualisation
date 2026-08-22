@@ -6,6 +6,13 @@
 // millionths of that unit, which is what the types below carry and what
 // every sum is done in.
 
+/** The unit the amounts are in. Both fields are null when the token is
+ * unknown, and the amounts are then shown as raw smallest units. */
+export interface Unit {
+  decimals: number | null
+  symbol: string | null
+}
+
 export interface Node {
   id: string
   address: string
@@ -51,10 +58,12 @@ export interface Link {
 export interface QueryResult {
   nodes: Node[]
   links: Link[]
+  unit: Unit
   elapsed_ms: number
 }
 
-/** The same graph as it arrives, with every amount still text. */
+/** The same graph as it arrives, with every amount still text. unit is
+ * optional only because the mock files were written before it existed. */
 export interface WireGraph {
   nodes: Node[]
   links: (Omit<Link, 'value' | 'stops' | 'details' | 'origins'> & {
@@ -63,6 +72,7 @@ export interface WireGraph {
     details: (Omit<LinkDetail, 'amount'> & { amount: string })[]
     origins: (Omit<LinkOrigin, 'amount'> & { amount: string })[]
   })[]
+  unit?: Unit
   elapsed_ms: number
 }
 

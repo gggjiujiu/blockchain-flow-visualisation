@@ -9,12 +9,10 @@
 // not fine enough either. Millionths is what the backend sends, and
 // BigInt keeps every digit of it.
 
+import type { Unit } from './types'
+
 /** Millionths of a smallest unit in one smallest unit. */
 const MILLIONTHS = 1_000_000n
-
-/** How many decimals one coin is divided into. Bitcoin's eight for now;
- * an ERC-20 token names its own and will pass it in. */
-const DECIMALS = 8
 
 /** An amount as it arrives from the backend: a decimal count of smallest
  * units, with up to six decimals. Read by moving the point rather than by
@@ -26,17 +24,19 @@ export const parseAmount = (text: string): bigint => {
 }
 
 /**
- * An amount in coins, trailing zeros trimmed: 24 BTC reads "24". For
- * lists whose column heading already names the unit.
+ * An amount written out, trailing zeros trimmed: 24 BTC reads "24".
  *
- * Anything below one smallest unit is reported as less than one rather
- * than rounded away, which would read as no money at all. Everything else
- * is cut at the last decimal the coin has, matching how the backend cut
- * it, so the parts of a band never add up past the band.
+ * A known unit is divided into whole coins. An unknown one has no coin to
+ * divide into, so the count of smallest units is shown as it is, which is
+ * a long number for a token with 18 decimals.
+ *
+ * Either way, anything below one smallest unit reads as less than one
+ * rather than being rounded away, which would look like no money at all.
  */
-export const btcAmount = (millionths: bigint, decimals: number = DECIMALS): string => {
+export const amountText = (millionths: bigint, unit: Unit): string => {
+  const decimals = unit.decimals ?? 0
   if (millionths > 0n && millionths < MILLIONTHS) {
-    return `<0.${'0'.repeat(decimals - 1)}1`
+    return decimals === 0 ? '<1' : `<0.${'0'.repeat(decimals - 1)}1`
   }
   const per = MILLIONTHS * 10n ** BigInt(decimals)
   const whole = millionths / per
@@ -45,8 +45,12 @@ export const btcAmount = (millionths: bigint, decimals: number = DECIMALS): stri
   return fraction === '' ? whole.toString() : `${whole}.${fraction}`
 }
 
-/** The same carrying its unit, for wherever nothing else names it. */
-export const btc = (millionths: bigint): string => `${btcAmount(millionths)} BTC`
+/** The same naming its unit, for wherever nothing else names it. An
+ * unknown token has no name to give, so the number stands alone. */
+export const amountWithUnit = (millionths: bigint, unit: Unit): string =>
+  unit.symbol === null
+    ? amountText(millionths, unit)
+    : `${amountText(millionths, unit)} ${unit.symbol}`
 
 /** An amount as a number, for the geometry and the colours. Exactness is
  * pointless there: a band is a few hundred pixels wide however many
@@ -72,12 +76,30 @@ export const shortId = (id: string): string => {
 export const utc = (seconds: number): string =>
   new Date(seconds * 1000).toISOString().replace('T', ' ').slice(0, 19)
 
+/** The nodes that stand for something other than an address, and what to
+ * call them. One table, so that a node reads the same wherever it is
+ * named. A site that decided for itself which of these it might meet is
+ * how a mint came to be named everywhere and a burn nowhere. */
+const SPECIAL = new Map([
+  ['mint', '⛏ mint'],
+  ['burn', '🔥 burn'],
+  ['unrecorded', '❓ unrecorded'],
+])
+
+/** A node named in full, for where there is room for a whole address. */
+export const fullAddress = (address: string): string =>
+  SPECIAL.get(address) ?? plain(address)
+
+/** A node named short enough to sit beside its block in the picture. */
 export const shortAddress = (address: string): string => {
-  if (address === 'mint') return '⛏ mint'
-  if (address === 'burn') return '🔥 burn'
-  if (address === 'unrecorded') return '❓ unrecorded'
+  const name = SPECIAL.get(address)
+  if (name !== undefined) return name
   const text = plain(address)
   return text.length > 22
     ? `${text.slice(0, 14)}…${text.slice(-6)}`
     : text
 }
+
+/** A node named to fit a row of a list, which is tighter still. */
+export const shortNode = (address: string): string =>
+  SPECIAL.get(address) ?? shortId(address)

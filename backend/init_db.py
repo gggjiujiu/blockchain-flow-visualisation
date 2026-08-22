@@ -73,7 +73,7 @@ def init_db() -> None:
 
     with db.connect() as conn:
         conn.execute(CREATE_LOADED_PARTITIONS_SQL)
-        conn.execute(CREATE_TRANSFER_EVENT_SQL)
+        # conn.execute(CREATE_TRANSFER_EVENT_SQL)
 
         for chain_id in chains.all_ids():
             chain = chains.get(chain_id)

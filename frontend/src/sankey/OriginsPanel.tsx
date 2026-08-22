@@ -14,27 +14,42 @@
 import { useEffect, useRef, useState } from 'react'
 import { OTHER, type Naming, type Palette } from './colour'
 import { byAddress, bySize } from './origins'
-import { approx, btc, btcAmount, plain, shortId } from '../format'
+import { approx, amountText, amountWithUnit, fullAddress, shortNode } from '../format'
+import type { Unit } from '../types'
 
 interface Props {
   /** Colours and rankings for the whole query. */
   palette: Palette
   /** Names for the ids, from the whole query. */
   naming: Naming
+  /** What the amounts are counted in. */
+  unit: Unit
 }
 
-/** A mint is the one origin that is not anybody, so it is named for what
- * it is rather than by an address nobody can look up. */
 const name = (id: string, naming: Naming): string =>
-  naming.isMint(id) ? '⛏ mint' : plain(naming.address(id))
+  fullAddress(naming.address(id))
 
-/** "1 BTC to 10 BTC" and so on, written from the power of ten it starts
- * at. The exponent counts coins, and an amount counts millionths of a
- * satoshi, which is the fourteen the powers are shifted by. */
-const bandLabel = (exponent: number): string =>
-  `${btc(10n ** BigInt(exponent + 14))} to ${btc(10n ** BigInt(exponent + 15))}`
+const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹'
 
-export default function OriginsPanel({ palette, naming }: Props) {
+/** A power of ten as "10¹⁹". */
+const power = (exponent: number): string =>
+  `10${[...String(exponent)]
+    .map((digit) => (digit === '-' ? '⁻' : SUPERSCRIPT[Number(digit)]))
+    .join('')}`
+
+/** The band an exponent stands for, as "1 BTC to 10 BTC".
+ *
+ * The exponent counts whole units and an amount counts millionths of a
+ * smallest unit, which is what the powers are shifted by. Without a known
+ * unit the numbers run to twenty digits, so the powers of ten are named
+ * instead of written out. */
+const bandLabel = (exponent: number, unit: Unit): string => {
+  if (unit.decimals === null) return `${power(exponent)} to ${power(exponent + 1)}`
+  const shift = BigInt(exponent + 6 + unit.decimals)
+  return `${amountWithUnit(10n ** shift, unit)} to ${amountWithUnit(10n ** (shift + 1n), unit)}`
+}
+
+export default function OriginsPanel({ palette, naming, unit }: Props) {
   const [open, setOpen] = useState(false)
   const dialogRef = useRef<HTMLDialogElement>(null)
 
@@ -51,7 +66,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
   const coloured = palette.ranked.filter(([id]) => palette.colours.get(id) !== OTHER)
   const greyed = palette.ranked.filter(([id]) => palette.colours.get(id) === OTHER)
   const greyedTotal = greyed.reduce((sum, [, amount]) => sum + amount, 0n)
-  const bands = bySize(palette.ranked)
+  const bands = bySize(palette.ranked, unit)
   const addresses = byAddress(palette.ranked, naming.address, naming.hop)
   // A proportion is written to one decimal place, so turning the amounts
   // into numbers here costs nothing that reaches the page.
@@ -68,7 +83,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
         {/* The panel is too narrow for one row per origin, so a row takes
             two lines and these name them in the same shape. */}
         <span className="legend-head">address · hop</span>
-        <span className="legend-head">amount (BTC) · share</span>
+        <span className="legend-head">amount · share</span>
       </div>
 
       <ul className="legend">
@@ -76,11 +91,11 @@ export default function OriginsPanel({ palette, naming }: Props) {
           <li key={key}>
             <span className="swatch" style={{ background: palette.colours.get(key) }} />
             <span className="legend-name">
-              {naming.isMint(key) ? '⛏ mint' : shortId(naming.address(key))}
+              {shortNode(naming.address(key))}
               <span className="dim"> · {naming.hop(key)}</span>
             </span>
             <span className="legend-figures">
-              {btcAmount(total)} · {share(total)}
+              {amountText(total, unit)} · {share(total)}
             </span>
           </li>
         ))}
@@ -95,7 +110,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
               other<span className="dim"> · {greyed.length} origins</span>
             </span>
             <span className="legend-figures">
-              {btcAmount(greyedTotal)} · {share(greyedTotal)}
+              {amountText(greyedTotal, unit)} · {share(greyedTotal)}
             </span>
           </li>
         )}
@@ -114,7 +129,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
         </button>
         <h2>Origins</h2>
         <p className="dim">
-          {palette.ranked.length} origins · {btc(palette.total)}
+          {palette.ranked.length} origins · {amountWithUnit(palette.total, unit)}
         </p>
 
         <div className="detail-lists">
@@ -125,7 +140,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
             <ul>
               <li className="head">
                 <span className="id">address</span>
-                <span className="dim">hop · amount (BTC) · share</span>
+                <span className="dim">hop · amount · share</span>
               </li>
               {palette.ranked.map(([key, amount]) => (
                 <li key={key}>
@@ -137,7 +152,7 @@ export default function OriginsPanel({ palette, naming }: Props) {
                     {name(key, naming)}
                   </span>
                   <span className="dim">
-                    {naming.hop(key)} · {btcAmount(amount)} · {share(amount)}
+                    {naming.hop(key)} · {amountText(amount, unit)} · {share(amount)}
                   </span>
                 </li>
               ))}
@@ -149,13 +164,13 @@ export default function OriginsPanel({ palette, naming }: Props) {
             <ul>
               <li className="head">
                 <span className="id">size</span>
-                <span className="dim">origins · amount (BTC) · share</span>
+                <span className="dim">origins · amount · share</span>
               </li>
               {bands.map((band) => (
                 <li key={band.exponent}>
-                  <span className="id">{bandLabel(band.exponent)}</span>
+                  <span className="id">{bandLabel(band.exponent, unit)}</span>
                   <span className="dim">
-                    {band.count} · {btcAmount(band.total)} · {share(band.total)}
+                    {band.count} · {amountText(band.total, unit)} · {share(band.total)}
                   </span>
                 </li>
               ))}
@@ -173,13 +188,13 @@ export default function OriginsPanel({ palette, naming }: Props) {
             <ul>
               <li className="head">
                 <span className="id">address</span>
-                <span className="dim">at hops · amount (BTC) · share</span>
+                <span className="dim">at hops · amount · share</span>
               </li>
               {addresses.map((entry) => (
                 <li key={entry.address}>
-                  <span className="id">{plain(entry.address)}</span>
+                  <span className="id">{fullAddress(entry.address)}</span>
                   <span className="dim">
-                    {entry.hops.join(', ')} · {btcAmount(entry.total)} ·{' '}
+                    {entry.hops.join(', ')} · {amountText(entry.total, unit)} ·{' '}
                     {share(entry.total)}
                   </span>
                 </li>

@@ -4,7 +4,7 @@ import Sankey from './sankey/Sankey'
 import { aggregate } from './sankey/aggregate'
 import OriginsPanel from './sankey/OriginsPanel'
 import { buildPalette, naming } from './sankey/colour'
-import { parseAmount, plain, shortAddress } from './format'
+import { fullAddress, parseAmount, plain, shortAddress } from './format'
 import {
   applyAppearance,
   rememberAppearance,
@@ -22,9 +22,29 @@ import {
 // A chain carrying more than one token needs the query to name which one,
 // since an address holds a separate balance in each and they are traced
 // separately. Bitcoin has only its own coin, so asking would be noise.
+//
+// unitLabel is what the form calls the amounts it asks for, which it has
+// to say before a query has run and there is an answer to read it from.
+// A named token is one nothing here knows the divisions of, so what is
+// typed is counted in its smallest unit.
+//
+// seedExample shows the shape of an address on that chain, the two being
+// nothing alike to look at.
 const CHAINS = [
-  { id: 'bitcoin', label: 'Bitcoin', multiToken: false },
-  { id: 'ethereum', label: 'Ethereum', multiToken: true },
+  {
+    id: 'bitcoin',
+    label: 'Bitcoin',
+    multiToken: false,
+    unitLabel: 'BTC',
+    seedExample: '1KPTdMB6P7H3yc...',
+  },
+  {
+    id: 'ethereum',
+    label: 'Ethereum',
+    multiToken: true,
+    unitLabel: 'smallest unit',
+    seedExample: '0x201d38287aa29bdb...',
+  },
 ]
 
 // Which of the deposits an address was holding paid for a spend. The
@@ -72,11 +92,16 @@ async function fetchQuery(params: QueryParams): Promise<QueryResult> {
   return readAmounts(body as WireGraph)
 }
 
+/** What a response without a unit is read as. The mock files were written
+ * before the field existed and every one of them is Bitcoin. */
+const BITCOIN_UNIT = { decimals: 8, symbol: 'BTC' }
+
 /** Amounts arrive as text and become BigInts here, in one place, so that
  * nothing downstream has to remember which form it is holding. */
 function readAmounts(graph: WireGraph): QueryResult {
   return {
     ...graph,
+    unit: graph.unit ?? BITCOIN_UNIT,
     links: graph.links.map((link) => ({
       ...link,
       value: parseAmount(link.value),
@@ -182,7 +207,10 @@ export default function App() {
     setExpanded(next)
   }
 
-  const multiToken = CHAINS.find((chain) => chain.id === form.chain)?.multiToken
+  const chosenChain = CHAINS.find((chain) => chain.id === form.chain)
+  const multiToken = chosenChain?.multiToken
+  const unitLabel = chosenChain?.unitLabel ?? 'BTC'
+  const seedExample = chosenChain?.seedExample ?? ''
 
   const field = (key: keyof QueryParams) => ({
     value: form[key],
@@ -227,15 +255,18 @@ export default function App() {
 
         <label className="wide">
           Seed address
-          <input {...field('address')} placeholder="1KPTdMB6P7H3yc..." required />
+          <input {...field('address')} placeholder={seedExample} required />
         </label>
 
         {multiToken && (
           <label className="wide">
-            Token
+            Token contract
+            {/* Plain, like the seed address: the backend puts the chain in
+                front and lowers the case, so a checksummed address pasted
+                from a block explorer works as it is. */}
             <input
               {...field('token')}
-              placeholder="ethereum-mainnet_0xa74476443119a942de498590fe1f2454d7d4ac0d"
+              placeholder="0xa74476443119a942de498590fe1f2454d7d4ac0d"
               required
             />
           </label>
@@ -262,10 +293,10 @@ export default function App() {
         </label>
 
         <label>
-          Min amount (BTC)
+          Min amount ({unitLabel})
           {/* step="any" allows decimals. Without it the browser rejects
-              0.01. The value is sent unchanged; the back end converts BTC
-              to satoshi. */}
+              0.01. The value is sent unchanged; the back end scales it by
+              whatever the queried token divides into. */}
           <input type="number" min="0" step="any" {...field('min_amount')} />
         </label>
 
@@ -301,6 +332,7 @@ export default function App() {
               links={shown.links}
               palette={palette}
               naming={names}
+              unit={result.unit}
               onOpenBundle={toggleBundle}
             />
           )
@@ -333,6 +365,13 @@ export default function App() {
                 <dd>{METHODS.find((m) => m.id === ran.method)?.label ?? ran.method}</dd>
                 <dt>Seed</dt>
                 <dd className="breakable">{shortAddress(ran.address)}</dd>
+                {/* The one place the unit is named, now that the columns
+                    of figures do not repeat it. A token nothing knows the
+                    symbol of is named by its contract instead. */}
+                <dt>Token</dt>
+                <dd className="breakable">
+                  {result.unit.symbol ?? shortAddress(ran.token)}
+                </dd>
                 <dt>From</dt>
                 <dd>{ran.window_start}</dd>
                 <dt>To</dt>
@@ -340,7 +379,7 @@ export default function App() {
                 <dt>Hops</dt>
                 <dd>{ran.max_in_hops} in · {ran.max_out_hops} out</dd>
                 <dt>Min amount</dt>
-                <dd>{ran.min_amount} BTC</dd>
+                <dd>{ran.min_amount} {result.unit.symbol ?? 'smallest units'}</dd>
               </dl>
             )}
 
@@ -394,7 +433,7 @@ export default function App() {
                     key={group.groupKey}
                     type="button"
                     onClick={() => toggleBundle(group.groupKey)}
-                    title={`${plain(group.address)} · event ${plain(group.eventId)}`}
+                    title={`${fullAddress(group.address)} · event ${plain(group.eventId)}`}
                   >
                     {group.inward ? 'into' : 'out of'}{' '}
                     {shortAddress(group.address)} · {group.hiding} more ✕
@@ -409,7 +448,7 @@ export default function App() {
             )}
 
             {palette !== null && names !== null && (
-              <OriginsPanel palette={palette} naming={names} />
+              <OriginsPanel palette={palette} naming={names} unit={result.unit} />
             )}
           </>
         )}

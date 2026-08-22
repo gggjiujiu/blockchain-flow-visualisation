@@ -30,19 +30,9 @@ SUB_UNIT_DIGITS = 6
 
 
 def amount_text(amount: Fraction) -> str:
-    """One amount as decimal text, counted in the chain's smallest unit.
-
-    JSON has no exact form for a Fraction, and a number would be read back
-    as a float, which cannot hold a token amount: 18 decimals put an
-    everyday transfer past the 2**53 a double is exact to, and the last
-    digits shown would be noise. Text has no such limit.
-
-    Most amounts are whole units. Remainders come from tracing part of a
-    deposit, where the share is a ratio, and those keep SUB_UNIT_DIGITS
-    decimals. They are cut rather than rounded, so the parts of a band
-    never add up to more than the band. A positive amount never comes back
-    as zero, since the front end divides by a band's own amount; anything
-    below one unit is reported as such however small it is."""
+    """Render an amount as decimal text, in the chain's smallest unit,
+    truncated to SUB_UNIT_DIGITS decimal places. A positive amount never
+    comes back as "0"."""
     scale = 10 ** SUB_UNIT_DIGITS
     units = amount.numerator * scale // amount.denominator
     if units == 0 and amount > 0:

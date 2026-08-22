@@ -5,6 +5,7 @@ Run it with:
 """
 
 import time
+from dataclasses import asdict
 from datetime import date
 from fractions import Fraction
 
@@ -39,37 +40,42 @@ def query(
     token: str | None = None,
 ) -> dict:
     """Trace one seed address's in-window money and return the Sankey graph,
-    with how long the query took.
+    the unit its amounts are in, and how long the query took.
 
-    address comes in plain, without the chain prefix the data uses.
+    address and token both come in plain, without the chain prefix the data
+    uses; token is a contract address.
 
-    method has no default. Which deposits a spend draws on changes the
-    answer, so a query has to say which one it means.
+    method has no default: which deposits a spend draws on changes the answer.
 
-    min_amount comes in as whole coins and is converted here; every amount
-    going back out is in the smallest unit."""
+    min_amount is in the same unit as the answer, so whole coins when the
+    token is known and smallest units when it is not. Amounts going back out
+    are always in smallest units."""
     started = time.monotonic()
     try:
         chain_info = chains.get(chain)
         drain = methods.get(method)
-        # Fraction keeps the decimal exact; float would not.
-        limits = Limits(max_in_hops, max_out_hops,
-                        Fraction(min_amount) * chain_info.unit_scale,
-                        max_passbook_rows)
         window_start_ts, before_ts = window_bounds(window_start, window_end)
 
-        # The form asks for a plain address; the data names it with a chain
-        # prefix and in lower case.
+        # The form asks for a plain address and a plain contract address;
+        # the data names both with a chain in front and in lower case.
         seed = chain_info.address_sid(address)
+        token_sid = chain_info.token_sid(token) if token else None
+
+        unit = chains.unit_for(chain_info, token_sid)
+        # Fraction keeps the decimal exact; float would not.
+        limits = Limits(max_in_hops, max_out_hops,
+                        Fraction(min_amount) * unit.scale,
+                        max_passbook_rows)
 
         with db.connect(read_only=True) as conn:
             edges = build_edges(conn, chain_info, seed, window_start_ts,
-                                drain, before_ts, token, limits)
+                                drain, before_ts, token_sid, limits)
     except CLIENT_ERRORS as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
     graph = assemble(edges)
     return {
         **to_dict(graph),
+        "unit": asdict(unit),
         "elapsed_ms": round((time.monotonic() - started) * 1000),
     }

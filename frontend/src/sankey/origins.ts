@@ -2,7 +2,7 @@
 // starting points is. The colouring and the origins panel both ask this,
 // and they have to agree, so the rule for counting lives here once.
 
-import type { Link } from '../types'
+import type { Link, Unit } from '../types'
 
 /**
  * How much each origin put into these bands, largest first.
@@ -78,14 +78,15 @@ export function byAddress(
 /** One order of magnitude of origin size: every origin whose amount has
  * the same power of ten, counted and added up. */
 export interface SizeBand {
-  /** The power of ten the band starts at, in BTC. 0 is 1 to 10 BTC. */
+  /** The power of ten the band starts at, counted in whole units of the
+   * query's own unit. 0 is 1 to 10 BTC on Bitcoin. */
   exponent: number
   count: number
   total: bigint
 }
 
-/** Millionths of a satoshi in one coin. */
-const PER_COIN = 1e14
+/** Millionths of a smallest unit in one whole one. */
+const perWhole = (unit: Unit): number => 1e6 * 10 ** (unit.decimals ?? 0)
 
 /**
  * Origins grouped by order of magnitude, largest band first, with empty
@@ -95,14 +96,15 @@ const PER_COIN = 1e14
  * orders of magnitude, from thousands of BTC down to dust, so ten equal
  * slices would put everything but the largest few in the first one.
  */
-export function bySize(totals: [string, bigint][]): SizeBand[] {
+export function bySize(totals: [string, bigint][], unit: Unit): SizeBand[] {
   const bands = new Map<number, SizeBand>()
+  const per = perWhole(unit)
   for (const [, amount] of totals) {
     if (amount <= 0n) continue
     // Which band an amount lands in is a question about its magnitude, so
     // the digits a number drops do not matter here. The band's total is
     // added up exactly all the same, since that is a figure on screen.
-    const exponent = Math.floor(Math.log10(Number(amount) / PER_COIN))
+    const exponent = Math.floor(Math.log10(Number(amount) / per))
     const band = bands.get(exponent) ?? { exponent, count: 0, total: 0n }
     bands.set(exponent, {
       exponent,

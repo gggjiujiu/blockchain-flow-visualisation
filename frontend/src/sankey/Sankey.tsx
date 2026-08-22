@@ -10,8 +10,18 @@ import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zo
 import { isOthers } from './aggregate'
 import { descending } from './origins'
 import { blend, type Naming, type Palette } from './colour'
-import { approx, btc, btcAmount, plain, shortAddress, shortId, utc } from '../format'
-import type { Link, Node } from '../types'
+import {
+  approx,
+  amountText,
+  amountWithUnit,
+  fullAddress,
+  plain,
+  shortAddress,
+  shortId,
+  shortNode,
+  utc,
+} from '../format'
+import type { Link, Node, Unit } from '../types'
 
 // d3-sankey only computes: it annotates the data with coordinates and
 // widths and never touches the DOM. Drawing from those numbers is React's
@@ -71,11 +81,13 @@ interface Props {
   /** Names for node ids, covering the whole query. An origin can sit
    * behind a rolled-up band and still need naming in a band's list. */
   naming: Naming
+  /** What the amounts are counted in. */
+  unit: Unit
   /** Called when a rolled-up band is clicked, to open what it stands for. */
   onOpenBundle: (groupKey: string) => void
 }
 
-export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: Props) {
+export default function Sankey({ nodes, links, palette, naming, unit, onOpenBundle }: Props) {
   const [hovered, setHovered] = useState<LayoutNode | LayoutLink | null>(null)
   // Bands of one event are never merged, so a chain reads as several
   // separate bands. Lighting the whole event at once is what puts them
@@ -381,9 +393,9 @@ export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: 
       <div ref={tipRef} className={`tip${hovered === null ? '' : ' visible'}`}>
         {hovered !== null &&
           ('event_id' in hovered ? (
-            <LinkTip link={hovered} naming={naming} />
+            <LinkTip link={hovered} naming={naming} unit={unit} />
           ) : (
-            <NodeTip node={hovered} total={layout.totals.get(hovered.id) ?? 0n} />
+            <NodeTip node={hovered} total={layout.totals.get(hovered.id) ?? 0n} unit={unit} />
           ))}
       </div>
 
@@ -428,19 +440,19 @@ export default function Sankey({ nodes, links, palette, naming, onOpenBundle }: 
           ✕
         </button>
         {detail !== null && (
-          <LinkDetails link={detail} naming={naming} />
+          <LinkDetails link={detail} naming={naming} unit={unit} />
         )}
       </dialog>
     </div>
   )
 }
 
-function NodeTip({ node, total }: { node: LayoutNode; total: bigint }) {
+function NodeTip({ node, total, unit }: { node: LayoutNode; total: bigint; unit: Unit }) {
   return (
     <>
-      <b>{node.address}</b>
+      <b>{fullAddress(node.address)}</b>
       <div className="dim">
-        hop {node.hop} · {btc(total)}
+        hop {node.hop} · {amountWithUnit(total, unit)}
       </div>
     </>
   )
@@ -492,15 +504,13 @@ function summarise(link: LayoutLink) {
   }
 }
 
-/** A mint is the one origin that is not anybody, so it is named for what
- * it is rather than by an address nobody can look up. */
 const originName = (id: string, naming: Naming): string =>
-  naming.isMint(id) ? '⛏ mint' : plain(naming.address(id))
+  fullAddress(naming.address(id))
 
-/** The address at one end of a band. The layout replaces the ids it was
+/** The node at one end of a band. The layout replaces the ids it was
  * given with the node objects themselves. */
 const endAddress = (end: LayoutLink['source']): string =>
-  plain(typeof end === 'object' ? (end as LayoutNode).address : String(end))
+  fullAddress(typeof end === 'object' ? (end as LayoutNode).address : String(end))
 
 /** How much of a band one of its parts is. A proportion is written to one
  * decimal place, far coarser than anything a number loses, so this is one
@@ -508,7 +518,7 @@ const endAddress = (end: LayoutLink['source']): string =>
 const shareOf = (amount: bigint, whole: bigint): string =>
   `${(whole === 0n ? 0 : (approx(amount) / approx(whole)) * 100).toFixed(1)}%`
 
-function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
+function LinkTip({ link, naming, unit }: { link: LayoutLink; naming: Naming; unit: Unit }) {
   const { origins, deposits } = summarise(link)
   const share = (amount: bigint) => shareOf(amount, link.total)
 
@@ -522,7 +532,7 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
 
   return (
     <>
-      <b>{btc(link.total)}</b>
+      <b>{amountWithUnit(link.total, unit)}</b>
       <div className="dim">event {shortId(link.event_id)}</div>
 
       {/* Every section is a heading, then its column names, then the rows,
@@ -534,20 +544,20 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
         <>
           <div className="tip-heading">stopped</div>
           <div className="tip-columns">
-            reason · parts not followed · amount (BTC) · share
+            reason · parts not followed · amount · share
           </div>
           {link.stops.slice(0, TIP_ROWS).map((stop) => (
             <div key={stop.reason}>
               {stop.reason}{' '}
               <span className="dim">
-                · {stop.count} · {btcAmount(stop.amount)} · {share(stop.amount)}
+                · {stop.count} · {amountText(stop.amount, unit)} · {share(stop.amount)}
               </span>
             </div>
           ))}
           {hiddenStops.length > 0 && (
             <div className="tip-more">
               + {hiddenStops.length} more ·{' '}
-              {btcAmount(sum(hiddenStops.map((stop) => stop.amount)))} ·{' '}
+              {amountText(sum(hiddenStops.map((stop) => stop.amount)), unit)} ·{' '}
               {share(sum(hiddenStops.map((stop) => stop.amount)))}
             </div>
           )}
@@ -555,38 +565,38 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
       )}
 
       <div className="tip-heading">from ({origins.length})</div>
-      <div className="tip-columns">address · hop · amount (BTC) · share</div>
+      <div className="tip-columns">address · hop · amount · share</div>
       {origins.slice(0, TIP_ROWS).map(([id, amount]) => (
         <div key={id}>
-          {naming.isMint(id) ? '⛏ mint' : shortId(naming.address(id))}{' '}
+          {shortNode(naming.address(id))}{' '}
           <span className="dim">
-            · {naming.hop(id)} · {btcAmount(amount)} · {share(amount)}
+            · {naming.hop(id)} · {amountText(amount, unit)} · {share(amount)}
           </span>
         </div>
       ))}
       {hiddenOrigins.length > 0 && (
         <div className="tip-more">
           + {hiddenOrigins.length} more ·{' '}
-          {btcAmount(sum(hiddenOrigins.map(([, amount]) => amount)))} ·{' '}
+          {amountText(sum(hiddenOrigins.map(([, amount]) => amount)), unit)} ·{' '}
           {share(sum(hiddenOrigins.map(([, amount]) => amount)))}
         </div>
       )}
 
       <div className="tip-heading">deposits ({deposits.length})</div>
-      <div className="tip-columns">txid · parts · time · amount (BTC)</div>
+      <div className="tip-columns">txid · parts · time · amount</div>
       {deposits.slice(0, TIP_ROWS).map(([via_tx, detail]) => (
         <div key={via_tx}>
           {shortId(via_tx)}{' '}
           <span className="dim">
             · {detail.parts} · {utc(detail.block_timestamp)} ·{' '}
-            {btcAmount(detail.amount)}
+            {amountText(detail.amount, unit)}
           </span>
         </div>
       ))}
       {hiddenDeposits.length > 0 && (
         <div className="tip-more">
           + {hiddenDeposits.length} more ·{' '}
-          {btcAmount(sum(hiddenDeposits.map(([, detail]) => detail.amount)))}
+          {amountText(sum(hiddenDeposits.map(([, detail]) => detail.amount)), unit)}
         </div>
       )}
     </>
@@ -595,13 +605,13 @@ function LinkTip({ link, naming }: { link: LayoutLink; naming: Naming }) {
 
 /** Everything the tooltip abbreviates: both lists whole, each scrolling on
  * its own so a long one cannot bury the other, and nothing shortened. */
-function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
+function LinkDetails({ link, naming, unit }: { link: LayoutLink; naming: Naming; unit: Unit }) {
   const { origins, deposits } = summarise(link)
   const share = (amount: bigint) => shareOf(amount, link.total)
 
   return (
     <>
-      <h2>{btc(link.total)}</h2>
+      <h2>{amountWithUnit(link.total, unit)}</h2>
       <dl className="detail-head">
         <dt>from</dt>
         <dd>{endAddress(link.source)}</dd>
@@ -618,13 +628,13 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
             <ul>
               <li className="head">
                 <span className="id">reason</span>
-                <span className="dim">parts not followed · amount (BTC) · share</span>
+                <span className="dim">parts not followed · amount · share</span>
               </li>
               {link.stops.map((stop) => (
                 <li key={stop.reason}>
                   <span className="id">{stop.reason}</span>
                   <span className="dim">
-                    {stop.count} · {btcAmount(stop.amount)} ·{' '}
+                    {stop.count} · {amountText(stop.amount, unit)} ·{' '}
                     {share(stop.amount)}
                   </span>
                 </li>
@@ -640,13 +650,13 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
           <ul>
             <li className="head">
               <span className="id">address</span>
-              <span className="dim">hop · amount (BTC) · share</span>
+              <span className="dim">hop · amount · share</span>
             </li>
             {origins.map(([id, amount]) => (
               <li key={id}>
                 <span className="id">{originName(id, naming)}</span>
                 <span className="dim">
-                  {naming.hop(id)} · {btcAmount(amount)} ·{' '}
+                  {naming.hop(id)} · {amountText(amount, unit)} ·{' '}
                   {share(amount)}
                 </span>
               </li>
@@ -659,14 +669,14 @@ function LinkDetails({ link, naming }: { link: LayoutLink; naming: Naming }) {
           <ul>
             <li className="head">
               <span className="id">txid</span>
-              <span className="dim">parts · time · amount (BTC)</span>
+              <span className="dim">parts · time · amount</span>
             </li>
             {deposits.map(([via_tx, detail]) => (
               <li key={via_tx}>
                 <span className="id">{plain(via_tx)}</span>
                 <span className="dim">
                   {detail.parts} · {utc(detail.block_timestamp)} ·{' '}
-                  {btcAmount(detail.amount)}
+                  {amountText(detail.amount, unit)}
                 </span>
               </li>
             ))}
