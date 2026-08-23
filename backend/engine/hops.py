@@ -26,7 +26,12 @@ from backend import chains, db
 from backend.engine.balance import cover_shortfalls, find_replay_start
 from backend.engine import methods
 from backend.engine.datasource import PassbookEntry, fetch_bounded_passbook
-from backend.engine.queue_replay import Drain, attribute_outflow, trace_lot_forward
+from backend.engine.queue_replay import (
+    AttributedSource,
+    Drain,
+    attribute_outflow,
+    trace_lot_forward,
+)
 from backend.timeutil import utc_time, window_end_bound
 
 
@@ -60,19 +65,15 @@ class DownstreamTrail:
     remaining: Fraction
 
 
-def trace_upstream(
+def _locate_spend(
     entries: list[PassbookEntry],
     payer_address: str,
     tx_sid: str,
     block_number: int,
     tx_index: int,
     pair_index: int,
-    contribution: Fraction,
-    drain: Drain,
-) -> list[ScaledSource]:
-    """Find who funded payer_address's own net spend in the transfer at
-    (block_number, tx_index, pair_index), scaled to the portion
-    (contribution) that actually funded the deposit being explained.
+) -> tuple[int, int]:
+    """Where the traced outflow sits in the passbook and how big it was.
 
     entries must end at the transfer being traced, which is what a fetch
     bounded by its position gives. Anything later has no business in the
@@ -104,18 +105,52 @@ def trace_upstream(
         raise ValueError(
             f"{payer_address}'s entry for {tx_sid} is not an outflow (net={target.net})"
         )
-    total_outflow = -target.net
+    return target_index, -target.net
 
+
+def attribute_payer_spend(
+    entries: list[PassbookEntry],
+    payer_address: str,
+    tx_sid: str,
+    block_number: int,
+    tx_index: int,
+    pair_index: int,
+    drain: Drain,
+) -> tuple[list[AttributedSource], int]:
+    """Find who funded payer_address's whole net spend in the transfer at
+    (block_number, tx_index, pair_index), and how big that spend was.
+
+    Nothing here depends on how much of the spend is being traced, so one
+    answer serves every explained event that leads back to this transfer.
+    Cutting it down to a portion is scale_sources."""
+    target_index, total_outflow = _locate_spend(
+        entries, payer_address, tx_sid, block_number, tx_index, pair_index
+    )
+    replay_start = find_replay_start(payer_address, entries, end=target_index)
+    return attribute_outflow(entries, replay_start, target_index, drain), total_outflow
+
+
+def _check_contribution(
+    contribution: Fraction, total_outflow: int, payer_address: str, tx_sid: str
+) -> None:
     if contribution > total_outflow:
         raise ValueError(
             f"contribution {contribution} exceeds {payer_address}'s "
             f"net spend {total_outflow} in {tx_sid}"
         )
 
-    replay_start = find_replay_start(payer_address, entries, end=target_index)
 
-    sources = attribute_outflow(entries, replay_start, target_index, drain)
-
+def scale_sources(
+    sources: list[AttributedSource],
+    payer_address: str,
+    tx_sid: str,
+    contribution: Fraction,
+    total_outflow: int,
+) -> list[ScaledSource]:
+    """Cut a payer's funding down to the portion that reached the deposit
+    being explained. Money carries no mark, so every source shrinks by the
+    same ratio."""
+    _check_contribution(contribution, total_outflow, payer_address, tx_sid)
     ratio = Fraction(contribution, total_outflow)
     return [
         ScaledSource(source.tx_sid, source.partition_date, source.block_number,
@@ -123,6 +158,33 @@ def trace_upstream(
                      source.amount * ratio)
         for source in sources
     ]
+
+
+def trace_upstream(
+    entries: list[PassbookEntry],
+    payer_address: str,
+    tx_sid: str,
+    block_number: int,
+    tx_index: int,
+    pair_index: int,
+    contribution: Fraction,
+    drain: Drain,
+) -> list[ScaledSource]:
+    """Find who funded payer_address's own net spend in the transfer at
+    (block_number, tx_index, pair_index), scaled to the portion
+    (contribution) that actually funded the deposit being explained.
+
+    A contribution larger than the spend is caught before the replay, so a
+    caller asking the impossible is told that rather than whatever the
+    passbook makes of it."""
+    _, total_outflow = _locate_spend(
+        entries, payer_address, tx_sid, block_number, tx_index, pair_index
+    )
+    _check_contribution(contribution, total_outflow, payer_address, tx_sid)
+    sources, _ = attribute_payer_spend(
+        entries, payer_address, tx_sid, block_number, tx_index, pair_index, drain
+    )
+    return scale_sources(sources, payer_address, tx_sid, contribution, total_outflow)
 
 
 def trace_downstream(

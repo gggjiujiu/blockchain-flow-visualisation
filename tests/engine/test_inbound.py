@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.engine import inbound
+from backend.engine.counterparties import Split
 from backend.engine.datasource import PassbookEntry
 from backend.engine.edges import (
     MINT,
@@ -17,7 +18,6 @@ from backend.engine.edges import (
     unrecorded_tx_sid,
     verify_conservation,
 )
-from backend.engine.hops import ScaledSource
 from backend.engine.methods import drain_fifo
 from backend.engine.inbound import (
     STOP_MINT,
@@ -32,6 +32,9 @@ from backend.engine.queue_replay import AttributedSource, QueueLot, WindowAttrib
 DAY = date(2009, 1, 1)
 CONN = MagicMock()
 CHAIN = MagicMock()
+# What a stubbed payer paid out in the transfer being traced, big enough
+# that every amount these tests follow is a portion of it.
+WHOLE_SPEND = 10 ** 6
 
 
 def deposit(address="A", tx_sid="dep", amount=10, hop=1, event_id="out", recurse=True):
@@ -55,10 +58,13 @@ def stub(monkeypatch):
         rows = rows or {}
 
         def fake_attribute_deposit(conn, chain, address, tx_sid, pair_index,
-                                 partition_date, amount, token_sid=None):
+                                   partition_date, token_sid=None):
             weights = payers.get(tx_sid, [])
             total = sum(weight for _, weight in weights)
-            return [(payer, Fraction(amount * weight, total)) for payer, weight in weights]
+            return Split(
+                [(payer, Fraction(weight, total)) for payer, weight in weights],
+                WHOLE_SPEND,
+            )
 
         def fake_fetch_bounded_passbook(conn, chain, address, max_rows, token_sid=None,
                                         until_block=None, until_tx_index=None,
@@ -70,18 +76,23 @@ def stub(monkeypatch):
             # reads; trace_upstream is stubbed and ignores them.
             return [PassbookEntry(0, 0, 0, f"{address}-in", 1, 0, DAY)]
 
-        def fake_trace_upstream(entries, payer, tx_sid, block_number, tx_index,
-                                pair_index, contribution, drain):
+        def fake_attribute_payer_spend(entries, payer, tx_sid, block_number,
+                                       tx_index, pair_index, drain):
+            # The weights stand for a spend far larger than any amount
+            # these tests trace, since the real thing only ever hands back
+            # part of what the payer paid out. Scaling is the real code's
+            # job, and it divides by this total.
             weights = sources.get(payer, [])
-            total = sum(weight for _, weight in weights)
-            return [
-                ScaledSource(source_tx, DAY, 0, 0, 0, 0, Fraction(contribution * weight, total))
-                for source_tx, weight in weights
-            ]
+            spent = [(source_tx, weight * WHOLE_SPEND) for source_tx, weight in weights]
+            return (
+                [AttributedSource(source_tx, DAY, 0, 0, 0, 0, amount)
+                 for source_tx, amount in spent],
+                sum(amount for _, amount in spent) or WHOLE_SPEND,
+            )
 
         monkeypatch.setattr(inbound, "attribute_deposit", fake_attribute_deposit)
         monkeypatch.setattr(inbound, "fetch_bounded_passbook", fake_fetch_bounded_passbook)
-        monkeypatch.setattr(inbound, "trace_upstream", fake_trace_upstream)
+        monkeypatch.setattr(inbound, "attribute_payer_spend", fake_attribute_payer_spend)
     return _install
 
 

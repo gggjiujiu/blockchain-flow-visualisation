@@ -47,11 +47,28 @@ const CHAINS = [
   },
 ]
 
+// What the back end caps a counterparty's passbook at when the form
+// leaves the field blank. Shown so the reader knows what blank means; the
+// number that decides anything is the back end's own.
+const DEFAULT_PASSBOOK_CAP = '100000'
+
+/** A field's explanation, behind a mark that says there is one. Without
+ * the mark the text is still there to be hovered, but nothing on the page
+ * suggests hovering. */
+function Hint({ text }: { text: string }) {
+  return (
+    <span className="hint" title={text}>
+      ?
+    </span>
+  )
+}
+
 // Which of the deposits an address was holding paid for a spend. The
 // backend has the same list; these are the names it answers to.
 const METHODS = [
   { id: 'fifo', label: 'FIFO' },
   { id: 'lifo', label: 'LIFO' },
+  { id: 'haircut', label: 'Haircut' },
 ]
 
 /** The submitted query lives in the address bar, so it survives a reload,
@@ -300,6 +317,24 @@ export default function App() {
           <input type="number" min="0" step="any" {...field('min_amount')} />
         </label>
 
+        <label>
+          <span>
+            Max passbook rows
+            <Hint text={
+              "An address with a longer passbook than this is drawn as an " +
+              `endpoint, not traced into. Blank uses ${DEFAULT_PASSBOOK_CAP}.`
+            } />
+          </span>
+          {/* Blank is not sent at all, so the back end applies its own cap
+              rather than being handed a number the form made up. */}
+          <input
+            type="number"
+            min="1"
+            placeholder={DEFAULT_PASSBOOK_CAP}
+            {...field('max_passbook_rows')}
+          />
+        </label>
+
           <button type="submit" disabled={loading}>
             {loading ? 'Tracing...' : 'Trace'}
           </button>
@@ -380,6 +415,8 @@ export default function App() {
                 <dd>{ran.max_in_hops} in · {ran.max_out_hops} out</dd>
                 <dt>Min amount</dt>
                 <dd>{ran.min_amount} {result.unit.symbol ?? 'smallest units'}</dd>
+                <dt>Passbook cap</dt>
+                <dd>{ran.max_passbook_rows || DEFAULT_PASSBOOK_CAP} rows</dd>
               </dl>
             )}
 
@@ -399,11 +436,14 @@ export default function App() {
                 the ranking works on. Calling it per node would understate
                 it: a node caught up in three events shows up to three
                 times this many. */}
-            <label
-              className="stacked"
-              title="Each node shows at most this many bands on each side within one event. The rest are rolled into a single band, which the band's own menu opens."
-            >
-              Bands per node &amp; event
+            <label className="stacked">
+              <span>
+                Bands per node &amp; event
+                <Hint text={
+                  "Each node shows at most this many bands per side per " +
+                  "event. The rest roll into one band; right-click it to expand."
+                } />
+              </span>
               <input
                 type="number"
                 min="1"

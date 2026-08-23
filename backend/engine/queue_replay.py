@@ -21,7 +21,7 @@ import duckdb
 from backend import chains, db
 from backend.chains import ChainInfo
 from backend.engine.balance import cover_shortfalls, find_replay_start
-from backend.engine.counterparties import attribute_deposit
+from backend.engine.counterparties import attribute_deposit, take
 from backend.engine.datasource import PassbookEntry, fetch_passbook, fetch_passbook_until
 from backend.engine.edges import is_unrecorded
 from backend.timeutil import utc_day, window_bounds
@@ -254,8 +254,11 @@ def _print_payers(
         print(f"{indent}money the data never records arriving, "
               f"points at the unrecorded node")
         return
-    payers = attribute_deposit(conn, chain, seed_address, tx_sid, pair_index,
-                               partition_date, amount, token_sid)
+    payers = take(
+        attribute_deposit(conn, chain, seed_address, tx_sid, pair_index,
+                          partition_date, token_sid),
+        amount,
+    )
     if not payers:
         print(f"{indent}no other net payers (mint), points at the mint node")
         return

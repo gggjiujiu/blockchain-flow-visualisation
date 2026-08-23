@@ -22,7 +22,7 @@ import duckdb
 
 from backend.chains import ChainInfo
 from backend.engine.balance import cover_shortfalls
-from backend.engine.counterparties import attribute_spend
+from backend.engine.counterparties import attribute_spend, take
 from backend.engine.datasource import fetch_bounded_passbook
 from backend.engine.edges import (
     BURN,
@@ -112,9 +112,10 @@ def expand(
 
     while pending:
         spend = pending.popleft()
-        recipients = attribute_spend(
-            conn, chain, spend.address, spend.tx_sid, spend.pair_index,
-            spend.partition_date, spend.amount, token_sid,
+        recipients = take(
+            attribute_spend(conn, chain, spend.address, spend.tx_sid,
+                            spend.pair_index, spend.partition_date, token_sid),
+            spend.amount,
         )
         if not recipients and not chain.netted:
             # Nobody received it and the chain names every recipient, so the

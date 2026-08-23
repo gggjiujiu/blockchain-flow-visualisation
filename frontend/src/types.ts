@@ -87,6 +87,7 @@ export interface QueryParams {
   max_in_hops: string
   max_out_hops: string
   min_amount: string
+  max_passbook_rows: string
 }
 
 /** method starts empty on purpose. Which deposits a spend draws on decides
@@ -102,4 +103,7 @@ export const EMPTY_PARAMS: QueryParams = {
   max_in_hops: '1',
   max_out_hops: '1',
   min_amount: '0',
+  // Left blank so the back end applies its own cap, which is the one
+  // place that number lives.
+  max_passbook_rows: '',
 }

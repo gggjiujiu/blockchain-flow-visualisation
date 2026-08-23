@@ -97,6 +97,30 @@ select {
   padding: 0.3rem 0.4rem;
 }
 
+/* The mark that says a field has an explanation behind it. It borrows the
+   text colour so it follows the theme without a colour of its own, and it
+   sits faint until approached, being a way out of the form rather than
+   part of it. */
+.hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.95em;
+  height: 0.95em;
+  margin-left: 0.35em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.85em;
+  line-height: 1;
+  opacity: 0.5;
+  cursor: help;
+  user-select: none;
+}
+
+.hint:hover {
+  opacity: 1;
+}
+
 button[type='submit'] {
   font: inherit;
   padding: 0.4rem 1.2rem;

@@ -22,7 +22,7 @@ import duckdb
 
 from backend.chains import ChainInfo
 from backend.engine.balance import cover_shortfalls
-from backend.engine.counterparties import attribute_deposit
+from backend.engine.counterparties import Split, attribute_deposit, take
 from backend.engine.datasource import fetch_bounded_passbook
 from backend.engine.edges import (
     MINT,
@@ -34,8 +34,13 @@ from backend.engine.edges import (
     Limits,
     is_unrecorded,
 )
-from backend.engine.hops import trace_upstream
-from backend.engine.queue_replay import Drain, WindowAttribution, harvest_residuals
+from backend.engine.hops import attribute_payer_spend, scale_sources
+from backend.engine.queue_replay import (
+    AttributedSource,
+    Drain,
+    WindowAttribution,
+    harvest_residuals,
+)
 
 STOP_MINT = "mint"
 STOP_UNRECORDED = "unrecorded"
@@ -122,12 +127,20 @@ def expand(
 
     Breadth first: every deposit at one hop is opened before the next hop
     starts. A hop limit of 0 asks for no left side at all, which is no
-    edges rather than one layer of stopped ones."""
+    edges rather than one layer of stopped ones.
+
+    Two questions are asked once per transfer rather than once per deposit:
+    who paid into it, and what funded the payer's own spend. Neither answer
+    depends on how much of the transfer is being traced, and haircut sends
+    the same transfer back here once for every explained event it funded,
+    which on real data is dozens of times."""
     if limits.max_in_hops <= 0:
         return []
 
     edges: list[Edge] = []
     pending = deque(roots)
+    payers_of: dict[tuple[str, str, int], Split] = {}
+    funding_of: dict[tuple[str, str, int], _Funding | None] = {}
 
     while pending:
         deposit = pending.popleft()
@@ -137,38 +150,36 @@ def expand(
             # here, saying that much and no more.
             edges.append(_edge(deposit, UNRECORDED, deposit.amount, STOP_UNRECORDED))
             continue
-        payers = attribute_deposit(
-            conn, chain, deposit.address, deposit.tx_sid, deposit.pair_index,
-            deposit.partition_date, deposit.amount, token_sid,
-        )
+
+        transfer = (deposit.address, deposit.tx_sid, deposit.pair_index)
+        if transfer not in payers_of:
+            payers_of[transfer] = attribute_deposit(
+                conn, chain, deposit.address, deposit.tx_sid,
+                deposit.pair_index, deposit.partition_date, token_sid,
+            )
+        payers = take(payers_of[transfer], deposit.amount)
         if not payers:
             edges.append(_edge(deposit, MINT, deposit.amount, STOP_MINT))
             continue
 
         for payer, share in payers:
             stop = _stop_reason(deposit, share, limits)
-            entries = None
+            funding = None
             if stop is None:
-                # One bounded read answers both questions: too big to
-                # follow, or here is the passbook to replay.
-                entries = fetch_bounded_passbook(
-                    conn, chain, payer, limits.max_passbook_rows, token_sid,
-                    until_block=deposit.block_number,
-                    until_tx_index=deposit.tx_index,
-                    until_pair=deposit.pair_index,
-                )
-                if entries is None:
+                spend = (payer, deposit.tx_sid, deposit.pair_index)
+                if spend not in funding_of:
+                    funding_of[spend] = _payer_funding(
+                        conn, chain, payer, deposit, drain, limits, token_sid
+                    )
+                funding = funding_of[spend]
+                if funding is None:
                     stop = STOP_HIGH_TRAFFIC
-                else:
-                    entries = cover_shortfalls(entries)
 
             edges.append(_edge(deposit, payer, share, stop))
-            if entries is None:
+            if funding is None:
                 continue
-            sources = trace_upstream(
-                entries, payer, deposit.tx_sid, deposit.block_number,
-                deposit.tx_index, deposit.pair_index, share, drain,
-            )
+            sources = scale_sources(funding.sources, payer, deposit.tx_sid,
+                                    share, funding.total_outflow)
             pending += [
                 Deposit(
                     address=payer,
@@ -185,6 +196,42 @@ def expand(
                 for source in sources
             ]
     return edges
+
+
+@dataclass(frozen=True)
+class _Funding:
+    """What paid for a payer's whole spend in one transfer, before it is
+    cut down to the portion any one event traced."""
+    sources: list[AttributedSource]
+    total_outflow: int
+
+
+def _payer_funding(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    payer: str,
+    deposit: Deposit,
+    drain: Drain,
+    limits: Limits,
+    token_sid: str | None,
+) -> _Funding | None:
+    """What funded the payer's own spend here, None when its passbook is
+    too long to replay."""
+    # One bounded read answers both questions: too big to follow, or here
+    # is the passbook to replay.
+    entries = fetch_bounded_passbook(
+        conn, chain, payer, limits.max_passbook_rows, token_sid,
+        until_block=deposit.block_number,
+        until_tx_index=deposit.tx_index,
+        until_pair=deposit.pair_index,
+    )
+    if entries is None:
+        return None
+    sources, total_outflow = attribute_payer_spend(
+        cover_shortfalls(entries), payer, deposit.tx_sid, deposit.block_number,
+        deposit.tx_index, deposit.pair_index, drain,
+    )
+    return _Funding(sources, total_outflow)
 
 
 def _edge(deposit: Deposit, src: str, amount: Fraction, stop: str | None) -> Edge:

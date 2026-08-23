@@ -6,6 +6,7 @@ import pytest
 
 from backend import chains
 from backend.engine import outbound
+from backend.engine.counterparties import Split
 from backend.engine.datasource import PassbookEntry
 from backend.engine.edges import (
     BURN,
@@ -23,6 +24,9 @@ from backend.engine.queue_replay import AttributedSource, QueueLot, WindowAttrib
 DAY = date(2009, 1, 1)
 CONN = MagicMock()
 CHAIN = chains.get("bitcoin")           # nets a transaction into one row
+# What a stubbed spend was worth, big enough that every amount these
+# tests follow is a portion of it.
+WHOLE_SPEND = 10 ** 6
 PER_TRANSFER = chains.get("ethereum")   # keeps every transfer apart
 
 
@@ -45,19 +49,23 @@ def stub(monkeypatch):
     the portions leave over is still held at the window's end.
     rows: passbook lengths, an address longer than the caller's cap reads
     back as None."""
-    def _install(recipients, onward=None, rows=None, fee=0):
+    def _install(recipients, onward=None, rows=None, fee_share=0):
         onward = onward or {}
         rows = rows or {}
 
         def fake_attribute_spend(conn, chain, address, tx_sid, pair_index,
-                                 partition_date, amount, token_sid=None):
+                                 partition_date, token_sid=None):
+            # A fee is a share of the spend that reaches no address, which
+            # is why the shares add up to less than one rather than to the
+            # whole of it.
             weights = recipients.get(tx_sid, [])
             total = sum(weight for _, weight in weights)
-            drawn = amount - fee
-            return [
-                (recipient, Fraction(drawn * weight, total))
-                for recipient, weight in weights
-            ]
+            reaching = 1 - fee_share
+            return Split(
+                [(recipient, Fraction(weight, total) * reaching)
+                 for recipient, weight in weights],
+                WHOLE_SPEND,
+            )
 
         def fake_fetch_bounded_passbook(conn, chain, address, max_rows, token_sid=None,
                                         until_block=None, until_tx_index=None,
@@ -131,7 +139,7 @@ def test_expand_one_hop_splits_proportionally(stub):
 
 def test_expand_leaves_the_fee_undrawn(stub):
     # 2 of the 10 spent reached no address, so the edges fall short by that
-    stub(recipients={"out": [("R", 1)]}, fee=2)
+    stub(recipients={"out": [("R", 1)]}, fee_share=Fraction(1, 5))
     edges = expand(CONN, CHAIN, [spend(amount=10)], drain_fifo, Limits(max_out_hops=1))
 
     assert [(e.dst, e.amount) for e in edges] == [("R", Fraction(8))]
