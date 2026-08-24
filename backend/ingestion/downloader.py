@@ -11,7 +11,7 @@ from pathlib import Path
 
 import requests
 
-from backend.config import TMP_DIR
+from backend.config import CSV_STAGING_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +135,7 @@ def download_file(
     """The file, and whether it had to be fetched. A caller timing the
     download needs to know, or a file that was already there looks like
     an impossibly fast one."""
-    dest_dir = TMP_DIR / chain / target_date.strftime("%Y/%m/%d")
+    dest_dir = CSV_STAGING_DIR / chain / target_date.strftime("%Y/%m/%d")
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / filename
 

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 
 import duckdb
 
-from backend.config import DB_PATH, TMP_DIR
+from backend.config import DB_PATH, SPILL_DIR
 
 # DuckDB's own default is 80% of the machine's RAM, which on a shared machine
 # is far more than is actually free: it then never evicts anything and keeps
@@ -19,7 +19,6 @@ from backend.config import DB_PATH, TMP_DIR
 # below what is really available makes it spill to disk instead. Spill files
 # go in a directory of their own rather than beside the database file.
 MEMORY_LIMIT = "60GB"
-SPILL_DIR = TMP_DIR / "duckdb"
 
 
 @contextmanager
