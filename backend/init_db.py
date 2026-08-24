@@ -24,6 +24,22 @@ CREATE TABLE IF NOT EXISTS loaded_partitions (
 );
 """
 
+# One row per reorder run. New rows always land at the end of the table,
+# so every load after a sort leaves an unsorted tail. row_count and
+# covered_through say what the last sort covered, so the next run can
+# report how much has piled up since. process_seconds times the sort,
+# not the whole run.
+CREATE_LEDGER_REORDERS_SQL = """
+CREATE TABLE IF NOT EXISTS ledger_reorders (
+    ledger_sid VARCHAR NOT NULL,
+    reordered_at TIMESTAMP NOT NULL,
+    row_count BIGINT NOT NULL,
+    covered_through DATE,
+    process_seconds DOUBLE,
+    PRIMARY KEY (ledger_sid, reordered_at)
+);
+"""
+
 # Reconstructed transfer events, the engine's input.
 # No PK by design: bulk-insert performance; uniqueness of
 # (tx_sid, token_sid, pair_id) is enforced by post-rebuild validation
@@ -73,6 +89,7 @@ def init_db() -> None:
 
     with db.connect() as conn:
         conn.execute(CREATE_LOADED_PARTITIONS_SQL)
+        conn.execute(CREATE_LEDGER_REORDERS_SQL)
         # conn.execute(CREATE_TRANSFER_EVENT_SQL)
 
         for chain_id in chains.all_ids():

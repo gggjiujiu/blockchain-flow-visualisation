@@ -5,10 +5,10 @@ disk. They exist so the performance work in the report can be re-run and
 checked rather than only asserted.
 
 The scripts live here. The copies they build, and the logs of every run,
-live outside the repo because they come to 27 GB. Pick a directory for
+live outside the repo because they take up a lot of space. Pick a directory for
 them and use it throughout; the commands below call it `$B`:
 
-    B=<a directory with 30 GB free, outside the repo>
+    B=<a directory with enough free space, outside the repo>
 
 Paths like `unsorted/logs/...` below are relative to that directory.
 
