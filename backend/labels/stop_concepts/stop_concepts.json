@@ -1,0 +1,54 @@
+{
+  "source": {
+    "file": "concepts.yaml",
+    "sha256": "a0a70bdbce0c8c17bc1caf8c2f9b681a791706d208a9814dac59f17224b2b115",
+    "taxonomy_version": "0.1.0",
+    "taxonomy_lastmod": "2023-01-27"
+  },
+  "stop_roots": [
+    "service",
+    "mixing"
+  ],
+  "tree": {
+    "mixing": {
+      "coinjoin": {}
+    },
+    "service": {
+      "atm": {},
+      "defi": {
+        "defi_bridge": {},
+        "defi_custody": {},
+        "defi_dao": {},
+        "defi_derivatives": {},
+        "defi_dex": {
+          "defi_dex_pair": {}
+        },
+        "defi_lending": {},
+        "defi_staking": {},
+        "defi_token": {}
+      },
+      "exchange": {},
+      "faucet": {},
+      "filesharing": {},
+      "gambling": {},
+      "hosting": {},
+      "index": {},
+      "market": {},
+      "messaging_service": {},
+      "mining_service": {},
+      "mixing_service": {},
+      "nameservice": {},
+      "payment_processor": {},
+      "search_engine": {},
+      "shop": {},
+      "vpn": {},
+      "wallet_service": {
+        "escrow_wallet": {},
+        "ico_wallet": {}
+      }
+    }
+  },
+  "aliases": {
+    "defi_derivative": "defi_derivatives"
+  }
+}
