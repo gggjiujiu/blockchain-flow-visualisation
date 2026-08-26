@@ -13,12 +13,9 @@ import duckdb
 
 from backend.config import DB_PATH, SPILL_DIR
 
-# DuckDB's own default is 80% of the machine's RAM, which on a shared machine
-# is far more than is actually free: it then never evicts anything and keeps
-# allocating until the OS refuses, which surfaces as "Out of buffer". A limit
-# below what is really available makes it spill to disk instead. Spill files
-# go in a directory of their own rather than beside the database file.
-MEMORY_LIMIT = "60GB"
+# How much DuckDB may hold in memory before spilling to disk. Depends on the
+# machine and on who else is using it.
+MEMORY_LIMIT = "70GB"
 
 
 @contextmanager

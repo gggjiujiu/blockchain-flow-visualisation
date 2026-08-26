@@ -14,14 +14,17 @@ from backend.config import LOG_DIR
 
 # Our loggers. "__main__" is here because a module run with -m is named that
 # rather than by its real name, and its messages would otherwise reach no
-# handler. Not the root logger, so the libraries' chatter stays out.
-_OUR_LOGGERS = ("backend", "__main__")
+# handler. "case_study" is here for when one of those scripts is imported
+# rather than run, which is how the combined one calls them. Not the root
+# logger, so the libraries' chatter stays out.
+_OUR_LOGGERS = ("backend", "case_study", "__main__")
 
 _FORMAT = "%(asctime)s %(levelname)-7s %(message)s"
 _TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
-def setup_logging(name: str, verbose: bool = False, chain: str | None = None) -> Path:
+def setup_logging(name: str, verbose: bool = False, chain: str | None = None,
+                  directory: Path | None = None) -> Path:
     """Start this run's log file, and write to the console too.
 
     The file keeps everything including DEBUG; the console shows INFO and up,
@@ -31,10 +34,17 @@ def setup_logging(name: str, verbose: bool = False, chain: str | None = None) ->
     loading history can then be read without the other's in the way. The
     file itself is named by the start time, which the folders already place,
     so runs never overwrite each other.
+
+    Given a directory, the log goes there instead and is named for `name`.
+    A run that already has a folder of its own keeps its log beside the rest
+    of what it produced, with no timestamps to match up.
     """
-    directory = LOG_DIR / name if chain is None else LOG_DIR / chain / name
+    if directory is None:
+        directory = LOG_DIR / name if chain is None else LOG_DIR / chain / name
+        path = directory / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+    else:
+        path = directory / f"{name}.log"
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
 
     formatter = logging.Formatter(_FORMAT, datefmt=_TIME_FORMAT)
 
