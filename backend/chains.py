@@ -31,6 +31,9 @@ class ChainInfo:
     symbol: str      # what the native coin is called
     netted: bool     # whether a ledger row is a whole transaction's net amount
                      # (Bitcoin) or one single transfer (Ethereum)
+    graphsense: str  # currency code in GraphSense URLs, e.g. "btc"
+    case_sensitive_addresses: bool  # whether the original capitalisation has to
+                     # be restored before a label lookup will match
 
     @property
     def ledger_table(self) -> str:
@@ -57,10 +60,12 @@ class ChainInfo:
 _REGISTRY: dict[str, ChainInfo] = {
     "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet",
                           sid_prefix="1", decimals=18, symbol="ETH",
-                          netted=False),
+                          netted=False, graphsense="eth",
+                          case_sensitive_addresses=False),
     "bitcoin": ChainInfo(id="bitcoin", ledger_sid="bitcoin-mainnet",
                          sid_prefix="0", decimals=8, symbol="BTC",
-                         netted=True),
+                         netted=True, graphsense="btc",
+                         case_sensitive_addresses=True),
 }
 
 
