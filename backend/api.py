@@ -15,6 +15,7 @@ from backend import chains, db
 from backend.engine import methods
 from backend.engine.edges import Limits
 from backend.engine.query import build_edges
+from backend.labels.services import Labels
 from backend.sankey.assemble import assemble, to_dict
 from backend.timeutil import window_bounds
 
@@ -66,10 +67,13 @@ def query(
         limits = Limits(max_in_hops, max_out_hops,
                         Fraction(min_amount) * unit.scale,
                         max_passbook_rows)
+        # One per request: it holds a snapshot of the label cache, and a
+        # long-lived one would never see what other runs have looked up.
+        labels = Labels(chain_info)
 
         with db.connect(read_only=True) as conn:
             edges = build_edges(conn, chain_info, seed, window_start_ts,
-                                drain, before_ts, token_sid, limits)
+                                drain, labels, before_ts, token_sid, limits)
     except CLIENT_ERRORS as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 

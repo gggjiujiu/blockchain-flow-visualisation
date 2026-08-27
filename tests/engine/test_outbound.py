@@ -21,6 +21,8 @@ from backend.engine.methods import drain_fifo
 from backend.engine.outbound import STOP_BURN, Spend, expand, seed_spends
 from backend.engine.queue_replay import AttributedSource, QueueLot, WindowAttribution
 
+from tests.engine.conftest import NO_LABELS
+
 DAY = date(2009, 1, 1)
 CONN = MagicMock()
 CHAIN = chains.get("bitcoin")           # nets a transaction into one row
@@ -129,7 +131,7 @@ def test_seed_spends_without_outflows_is_empty():
 
 def test_expand_one_hop_splits_proportionally(stub):
     stub(recipients={"out": [("R", 3), ("S", 1)]})
-    edges = expand(CONN, CHAIN, [spend(amount=8)], drain_fifo, Limits(max_out_hops=1))
+    edges = expand(CONN, CHAIN, [spend(amount=8)], drain_fifo, NO_LABELS, Limits(max_out_hops=1))
 
     assert edges == [
         Edge("out", 0, "A", "R", Fraction(6), "out", DAY, 0, STOP_HOP_LIMIT),
@@ -140,7 +142,7 @@ def test_expand_one_hop_splits_proportionally(stub):
 def test_expand_leaves_the_fee_undrawn(stub):
     # 2 of the 10 spent reached no address, so the edges fall short by that
     stub(recipients={"out": [("R", 1)]}, fee_share=Fraction(1, 5))
-    edges = expand(CONN, CHAIN, [spend(amount=10)], drain_fifo, Limits(max_out_hops=1))
+    edges = expand(CONN, CHAIN, [spend(amount=10)], drain_fifo, NO_LABELS, Limits(max_out_hops=1))
 
     assert [(e.dst, e.amount) for e in edges] == [("R", Fraction(8))]
 
@@ -148,14 +150,14 @@ def test_expand_leaves_the_fee_undrawn(stub):
 def test_expand_draws_nothing_when_the_outputs_were_all_change(stub):
     # nobody but the spender received anything: the whole spend was the fee
     stub(recipients={"out": []})
-    assert expand(CONN, CHAIN, [spend()], drain_fifo, Limits(max_out_hops=2)) == []
+    assert expand(CONN, CHAIN, [spend()], drain_fifo, NO_LABELS, Limits(max_out_hops=2)) == []
 
 
 def test_expand_ends_a_burned_transfer_at_the_burn_node(stub):
     # where every recipient is named, nobody receiving means the transfer
     # burned the money, and the chain ends there
     stub(recipients={"out": []})
-    edges = expand(CONN, PER_TRANSFER, [spend(amount=7)], drain_fifo,
+    edges = expand(CONN, PER_TRANSFER, [spend(amount=7)], drain_fifo, NO_LABELS,
                    Limits(max_out_hops=2))
 
     assert edges == [Edge("out", 0, "A", BURN, Fraction(7), "out", DAY, 0, STOP_BURN)]
@@ -167,7 +169,7 @@ def test_expand_second_hop_scales_through_the_recipient(stub):
         recipients={"out": [("R", 1)], "r1": [("T", 1)]},
         onward={"R": [("r1", Fraction(1, 2))]},
     )
-    edges = expand(CONN, CHAIN, [spend(amount=6)], drain_fifo, Limits(max_out_hops=2))
+    edges = expand(CONN, CHAIN, [spend(amount=6)], drain_fifo, NO_LABELS, Limits(max_out_hops=2))
 
     assert edges == [
         Edge("out", 0, "A", "R", Fraction(6), "out", DAY, 0),
@@ -179,7 +181,7 @@ def test_expand_draws_no_edge_for_money_still_held(stub):
     # R spent none of it by the window's end: the edge into R is the last one,
     # and it carries no stop reason, nobody stopped looking
     stub(recipients={"out": [("R", 1)]}, onward={"R": []})
-    edges = expand(CONN, CHAIN, [spend(amount=5)], drain_fifo, Limits(max_out_hops=3))
+    edges = expand(CONN, CHAIN, [spend(amount=5)], drain_fifo, NO_LABELS, Limits(max_out_hops=3))
 
     assert [(e.hop, e.src, e.dst, e.stop) for e in edges] == [(0, "A", "R", None)]
 
@@ -188,7 +190,7 @@ def test_expand_stops_below_the_amount_threshold(stub):
     # S's share is 1, under the threshold: drawn but not followed
     stub(recipients={"out": [("R", 9), ("S", 1)], "r1": [("T", 1)]},
          onward={"R": [("r1", 1)], "S": [("s1", 1)]})
-    edges = expand(CONN, CHAIN, [spend(amount=10)], drain_fifo, Limits(max_out_hops=3, min_amount=2))
+    edges = expand(CONN, CHAIN, [spend(amount=10)], drain_fifo, NO_LABELS, Limits(max_out_hops=3, min_amount=2))
 
     assert [(e.src, e.dst, e.amount, e.stop) for e in edges] == [
         ("A", "R", Fraction(9), None),
@@ -202,7 +204,7 @@ def test_expand_blames_the_hop_limit_for_a_whole_layer(stub):
     # small one is not singled out as the one below the threshold
     stub(recipients={"out": [("R", 9), ("S", 1)]},
          onward={"R": [("r1", 1)], "S": [("s1", 1)]})
-    edges = expand(CONN, CHAIN, [spend(amount=10)], drain_fifo, Limits(max_out_hops=1, min_amount=2))
+    edges = expand(CONN, CHAIN, [spend(amount=10)], drain_fifo, NO_LABELS, Limits(max_out_hops=1, min_amount=2))
 
     assert [(e.dst, e.stop) for e in edges] == [
         ("R", STOP_HOP_LIMIT),
@@ -213,7 +215,7 @@ def test_expand_blames_the_hop_limit_for_a_whole_layer(stub):
 def test_expand_stops_at_a_high_traffic_recipient(stub):
     stub(recipients={"out": [("R", 1)]}, onward={"R": [("r1", 1)]},
          rows={"R": 500})
-    edges = expand(CONN, CHAIN, [spend()], drain_fifo, Limits(max_out_hops=3, max_passbook_rows=100))
+    edges = expand(CONN, CHAIN, [spend()], drain_fifo, NO_LABELS, Limits(max_out_hops=3, max_passbook_rows=100))
 
     assert [(e.dst, e.stop) for e in edges] == [("R", STOP_HIGH_TRAFFIC)]
 
@@ -225,14 +227,14 @@ def test_expand_walks_breadth_first(stub):
         onward={"R": [("r1", 1)], "S": [("s1", 1)]},
     )
     roots = [spend(tx_sid="o1", amount=2), spend(tx_sid="o2", amount=2)]
-    edges = expand(CONN, CHAIN, roots, drain_fifo, Limits(max_out_hops=2))
+    edges = expand(CONN, CHAIN, roots, drain_fifo, NO_LABELS, Limits(max_out_hops=2))
 
     assert [edge.hop for edge in edges] == [0, 0, -1, -1]
 
 
 def test_expand_default_limits_stop_at_one_hop(stub):
     stub(recipients={"out": [("R", 1)], "r1": [("T", 1)]}, onward={"R": [("r1", 1)]})
-    edges = expand(CONN, CHAIN, [spend(amount=1)], drain_fifo)
+    edges = expand(CONN, CHAIN, [spend(amount=1)], drain_fifo, NO_LABELS)
 
     assert [(e.hop, e.dst, e.stop) for e in edges] == [(0, "R", STOP_HOP_LIMIT)]
 
@@ -240,4 +242,4 @@ def test_expand_default_limits_stop_at_one_hop(stub):
 def test_expand_draws_nothing_when_the_hop_limit_is_zero(stub):
     # no outbound side asked for, so not even one layer of stopped edges
     stub(recipients={"out": [("R", 1)]})
-    assert expand(CONN, CHAIN, [spend()], drain_fifo, Limits(max_out_hops=0)) == []
+    assert expand(CONN, CHAIN, [spend()], drain_fifo, NO_LABELS, Limits(max_out_hops=0)) == []

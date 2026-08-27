@@ -26,6 +26,7 @@ from backend.engine.datasource import fetch_bounded_passbook
 from backend.engine.edges import (
     MINT,
     STOP_BELOW_THRESHOLD,
+    STOP_CONCEPT,
     STOP_HIGH_TRAFFIC,
     STOP_HOP_LIMIT,
     UNRECORDED,
@@ -34,6 +35,7 @@ from backend.engine.edges import (
     is_unrecorded,
 )
 from backend.engine.hops import attribute_payer_spend, scale_sources
+from backend.labels.services import Labels
 from backend.engine.queue_replay import (
     AttributedSource,
     Drain,
@@ -119,6 +121,7 @@ def expand(
     chain: ChainInfo,
     roots: list[Deposit],
     drain: Drain,
+    labels: Labels,
     limits: Limits = Limits(),
     token_sid: str | None = None,
 ) -> list[Edge]:
@@ -144,6 +147,8 @@ def expand(
     while layer:
         next_layer: list[Deposit] = []
         opened = _open_layer(conn, chain, layer, payers_of, token_sid)
+        labels.prefetch(_worth_asking(opened, limits))
+
         for deposit, payers in opened:
             if payers is None:
                 # Money the passbook only shows being spent. There is no
@@ -159,6 +164,11 @@ def expand(
 
             for payer, share in payers:
                 stop = _stop_reason(deposit, share, limits)
+                if stop is None:
+                    label = labels.get(payer)
+                    if label is not None and label.stops:
+                        stop = STOP_CONCEPT
+
                 funding = None
                 if stop is None:
                     spend = (payer, deposit.tx_sid, deposit.pair_index)
@@ -192,6 +202,23 @@ def expand(
                 ]
         layer = next_layer
     return edges
+
+
+def _worth_asking(
+    opened: list[tuple[Deposit, list[tuple[str, Fraction]] | None]],
+    limits: Limits,
+) -> list[str]:
+    """The payers of one hop that would be expanded, and so the only ones
+    a label can change anything for.
+
+    A payer the free checks already stopped ends up with a stopped edge
+    whatever its label says, so asking about it buys nothing."""
+    payers = []
+    for deposit, of_deposit in opened:
+        for payer, share in of_deposit or []:
+            if _stop_reason(deposit, share, limits) is None:
+                payers.append(payer)
+    return payers
 
 
 def _open_layer(

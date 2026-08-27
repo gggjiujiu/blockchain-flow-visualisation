@@ -49,6 +49,14 @@ class ChainInfo:
         is case sensitive, so it has to be lowered to match."""
         return f"{self.sid_prefix}_{address.lower()}"
 
+    def plain_address(self, address_sid: str) -> str:
+        """The other way round: the address a sid names, prefix dropped.
+
+        Only the prefix goes; the capitalisation the data lost is not
+        something this can give back."""
+        _, _, address = address_sid.partition("_")
+        return address
+
     def token_sid(self, address: str) -> str:
         """Turn a token's contract address into the form the data uses: all
         lower case, with ledger_sid in front.

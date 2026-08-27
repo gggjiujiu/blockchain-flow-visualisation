@@ -24,6 +24,7 @@ from backend.engine import methods
 from backend.engine.edges import Limits, verify_conservation
 from backend.engine.query import replay_seed_window, trace
 from backend.engine.queue_replay import verify_window
+from backend.labels.services import Labels
 from backend.logsetup import setup_logging
 from backend.sankey.assemble import assemble, to_dict
 from backend.timeutil import window_bounds
@@ -106,7 +107,7 @@ def run(args: argparse.Namespace, folder: Path) -> Path:
 
         trace_started = time.monotonic()
         edges = trace(conn, chain, seed, window, window_start_ts, drain,
-                      before_ts, token_sid, limits)
+                      Labels(chain), before_ts, token_sid, limits)
         logger.info("traced both sides in %.1fs: %d edges",
                     time.monotonic() - trace_started, len(edges))
 

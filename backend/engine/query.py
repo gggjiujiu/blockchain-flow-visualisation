@@ -29,6 +29,7 @@ from backend.engine.queue_replay import (
     attribute_window,
     verify_window,
 )
+from backend.labels.services import Labels
 from backend.timeutil import utc_time, window_bounds
 
 
@@ -58,6 +59,7 @@ def trace(
     window: WindowAttribution,
     window_start_ts: int,
     drain: Drain,
+    labels: Labels,
     before_ts: int | None = None,
     token_sid: str | None = None,
     limits: Limits = Limits(),
@@ -68,8 +70,9 @@ def trace(
     deposits = inbound.seed_deposits(window, seed_address, window_start_ts)
     spends = outbound.seed_spends(window, seed_address)
     return (
-        inbound.expand(conn, chain, deposits, drain, limits, token_sid)
-        + outbound.expand(conn, chain, spends, drain, limits, before_ts, token_sid)
+        inbound.expand(conn, chain, deposits, drain, labels, limits, token_sid)
+        + outbound.expand(conn, chain, spends, drain, labels, limits,
+                          before_ts, token_sid)
     )
 
 
@@ -79,6 +82,7 @@ def build_edges(
     seed_address: str,
     window_start_ts: int,
     drain: Drain,
+    labels: Labels,
     before_ts: int | None = None,
     token_sid: str | None = None,
     limits: Limits = Limits(),
@@ -92,7 +96,7 @@ def build_edges(
         conn, chain, seed_address, window_start_ts, drain, before_ts, token_sid
     )
     return trace(conn, chain, seed_address, window, window_start_ts, drain,
-                 before_ts, token_sid, limits)
+                 labels, before_ts, token_sid, limits)
 
 
 def print_edges(edges: list[Edge]) -> None:
@@ -151,6 +155,7 @@ def main() -> None:
     limits = Limits(args.max_in_hops, args.max_out_hops,
                     args.min_amount, args.max_passbook_rows)
     chain = chains.get(args.chain)
+    labels = Labels(chain)
 
     with db.connect(read_only=True) as conn:
         # The replay is done here rather than through build_edges: the
@@ -159,7 +164,7 @@ def main() -> None:
             conn, chain, args.address, window_start_ts, drain, before_ts, args.token
         )
         edges = trace(conn, chain, args.address, window, window_start_ts, drain,
-                      before_ts, args.token, limits)
+                      labels, before_ts, args.token, limits)
 
     print_edges(edges)
 

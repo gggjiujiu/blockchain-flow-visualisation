@@ -26,6 +26,7 @@ from backend.engine.datasource import fetch_bounded_passbook
 from backend.engine.edges import (
     BURN,
     STOP_BELOW_THRESHOLD,
+    STOP_CONCEPT,
     STOP_HIGH_TRAFFIC,
     STOP_HOP_LIMIT,
     Edge,
@@ -33,6 +34,7 @@ from backend.engine.edges import (
 )
 from backend.engine.hops import trace_downstream
 from backend.engine.queue_replay import Drain, WindowAttribution
+from backend.labels.services import Labels
 
 STOP_BURN = "burn"
 
@@ -89,6 +91,7 @@ def expand(
     chain: ChainInfo,
     roots: list[Spend],
     drain: Drain,
+    labels: Labels,
     limits: Limits = Limits(),
     before_ts: int | None = None,
     token_sid: str | None = None,
@@ -119,6 +122,8 @@ def expand(
     while layer:
         next_layer: list[Spend] = []
         opened = _open_layer(conn, chain, layer, recipients_of, token_sid)
+        labels.prefetch(_worth_asking(opened, limits))
+
         for spend, recipients in opened:
             if not recipients and not chain.netted:
                 # Nobody received it on a chain that names every recipient,
@@ -129,6 +134,11 @@ def expand(
 
             for recipient, share in recipients:
                 stop = _stop_reason(spend, share, limits)
+                if stop is None:
+                    label = labels.get(recipient)
+                    if label is not None and label.stops:
+                        stop = STOP_CONCEPT
+
                 entries = None
                 if stop is None:
                     # Not bounded by this spend's position the way the
@@ -170,6 +180,23 @@ def expand(
                 ]
         layer = next_layer
     return edges
+
+
+def _worth_asking(
+    opened: list[tuple[Spend, list[tuple[str, Fraction]]]],
+    limits: Limits,
+) -> list[str]:
+    """The recipients of one hop that would be followed, and so the only
+    ones a label can change anything for.
+
+    A recipient the free checks already stopped ends up with a stopped
+    edge whatever its label says, so asking about it buys nothing."""
+    recipients = []
+    for spend, of_spend in opened:
+        for recipient, share in of_spend:
+            if _stop_reason(spend, share, limits) is None:
+                recipients.append(recipient)
+    return recipients
 
 
 def _open_layer(
