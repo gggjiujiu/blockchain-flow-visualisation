@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { OTHER, type Naming, type Palette } from './colour'
 import { byAddress, bySize } from './origins'
-import { approx, amountText, amountWithUnit, fullAddress, shortNode } from '../format'
+import { approx, amountText, amountWithUnit, fullAddress, labelLine, shortNode } from '../format'
 import type { Unit } from '../types'
 
 interface Props {
@@ -28,6 +28,19 @@ interface Props {
 
 const name = (id: string, naming: Naming): string =>
   fullAddress(naming.address(id))
+
+/** What an address is known as, on the line under it. Draws nothing
+ * when nothing is known, which is most addresses. */
+function Beneath({ line }: { line: string }) {
+  return line === '' ? null : <div className="dim">{line}</div>
+}
+
+/** The same for the panel's own list, whose column is narrow enough that
+ * a long line is cut rather than wrapped: rows of one height are what
+ * make the list scannable, and the whole of it is in All origins. */
+function LegendLabel({ line }: { line: string }) {
+  return line === '' ? null : <span className="legend-label">{line}</span>
+}
 
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹'
 
@@ -94,6 +107,7 @@ export default function OriginsPanel({ palette, naming, unit }: Props) {
               {shortNode(naming.address(key))}
               <span className="dim"> · {naming.hop(key)}</span>
             </span>
+            <LegendLabel line={labelLine(naming.node(key))} />
             <span className="legend-figures">
               {amountText(total, unit)} · {share(total)}
             </span>
@@ -150,6 +164,7 @@ export default function OriginsPanel({ palette, naming, unit }: Props) {
                       style={{ background: palette.colours.get(key) }}
                     />
                     {name(key, naming)}
+                    <Beneath line={labelLine(naming.node(key))} />
                   </span>
                   <span className="dim">
                     {naming.hop(key)} · {amountText(amount, unit)} · {share(amount)}
@@ -192,7 +207,10 @@ export default function OriginsPanel({ palette, naming, unit }: Props) {
               </li>
               {addresses.map((entry) => (
                 <li key={entry.address}>
-                  <span className="id">{fullAddress(entry.address)}</span>
+                  <span className="id">
+                    {fullAddress(entry.address)}
+                    <Beneath line={labelLine(naming.nodeOfAddress(entry.address))} />
+                  </span>
                   <span className="dim">
                     {entry.hops.join(', ')} · {amountText(entry.total, unit)} ·{' '}
                     {share(entry.total)}

@@ -13,12 +13,24 @@ export interface Unit {
   symbol: string | null
 }
 
+/** What a label service knows an address as. `concepts` is what kind of
+ * thing it is, as the taxonomy names it, and can hold "unknown", which
+ * says nothing and is not worth showing. */
+export interface Label {
+  name: string
+  concepts: string[]
+}
+
 export interface Node {
   id: string
   address: string
   hop: number
   /** "seed", "mint", "burn", "unrecorded", or "address" */
   kind: string
+  /** null when nothing is known about the address, and always null for
+   * the kinds that are not addresses. Optional only because the older
+   * mock files were written before it existed. */
+  label?: Label | null
 }
 
 /** One deposit inside a band, listed in its tooltip. */

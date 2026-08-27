@@ -223,6 +223,7 @@ export function aggregate(
       address: `${bundle.members.length} more`,
       hop: bundle.hop > 0 ? bundle.hop : bundle.hop - 1,
       kind: 'others',
+      label: null,
     }
   })
 
@@ -247,6 +248,7 @@ function nodesOf(links: Link[], all: Node[]): Node[] {
           address: id,
           hop,
           kind: 'others',
+          label: null,
         },
       )
     }

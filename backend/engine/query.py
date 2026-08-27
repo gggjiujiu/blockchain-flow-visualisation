@@ -182,7 +182,7 @@ def main() -> None:
     if args.json is not None:
         from backend.sankey.assemble import assemble, to_dict
 
-        graph = assemble(edges)
+        graph = assemble(edges, labels)
         path = Path(args.json)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(to_dict(graph), indent=2))

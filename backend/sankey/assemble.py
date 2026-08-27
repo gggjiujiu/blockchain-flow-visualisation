@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass
 from fractions import Fraction
 
 from backend.engine.edges import Edge
+from backend.labels.services import Labels
 from backend.sankey.nodes import Node, node_id, node_of
 
 # How much of a smallest unit an amount keeps. Well below anything a
@@ -91,7 +92,7 @@ class GraphData:
     links: list[Link]
 
 
-def assemble(edges: list[Edge]) -> GraphData:
+def assemble(edges: list[Edge], labels: Labels) -> GraphData:
     """Turn an edge list into nodes and links.
 
     Edges become bands by event, endpoints and whether they were followed.
@@ -120,9 +121,9 @@ def assemble(edges: list[Edge]) -> GraphData:
         followed = edge.stop is None
         grouped.setdefault((edge.event_id, source, target, followed), []).append(index)
         if source not in seen:
-            seen[source] = node_of(edge.hop, edge.src)
+            seen[source] = node_of(edge.hop, edge.src, labels)
         if target not in seen:
-            seen[target] = node_of(edge.hop - 1, edge.dst)
+            seen[target] = node_of(edge.hop - 1, edge.dst, labels)
 
         # share = {node_id: amount}    
         share = origin_share(edge, received.get((edge.event_id, edge.hop, edge.src), {}), source)

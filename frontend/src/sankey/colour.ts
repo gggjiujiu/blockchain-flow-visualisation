@@ -52,14 +52,24 @@ export interface Naming {
   address: (id: string) => string
   hop: (id: string) => number | undefined
   isMint: (id: string) => boolean
+  /** The whole node, for the places that name it by more than its
+   * address. Undefined for an id no answer mentions. */
+  node: (id: string) => Node | undefined
+  /** The same, for the lists that count by address rather than by node.
+   * Any of that address's nodes will do: what an address is called does
+   * not change with the hop it was reached at. */
+  nodeOfAddress: (address: string) => Node | undefined
 }
 
 export const naming = (nodes: Node[]): Naming => {
   const known = new Map(nodes.map((node) => [node.id, node]))
+  const byAddress = new Map(nodes.map((node) => [node.address, node]))
   return {
     address: (id) => known.get(id)?.address ?? id,
     hop: (id) => known.get(id)?.hop,
     isMint: (id) => known.get(id)?.address === MINT_ADDRESS,
+    node: (id) => known.get(id),
+    nodeOfAddress: (address) => byAddress.get(address),
   }
 }
 

@@ -21,7 +21,7 @@ from backend.engine.methods import drain_fifo
 from backend.engine.outbound import STOP_BURN, Spend, expand, seed_spends
 from backend.engine.queue_replay import AttributedSource, QueueLot, WindowAttribution
 
-from tests.engine.conftest import NO_LABELS
+from tests.conftest import NO_LABELS
 
 DAY = date(2009, 1, 1)
 CONN = MagicMock()

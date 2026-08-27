@@ -77,7 +77,7 @@ def query(
     except CLIENT_ERRORS as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    graph = assemble(edges)
+    graph = assemble(edges, labels)
     return {
         **to_dict(graph),
         "unit": asdict(unit),

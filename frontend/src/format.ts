@@ -9,7 +9,7 @@
 // not fine enough either. Millionths is what the backend sends, and
 // BigInt keeps every digit of it.
 
-import type { Unit } from './types'
+import type { Label, Unit } from './types'
 
 /** Millionths of a smallest unit in one smallest unit. */
 const MILLIONTHS = 1_000_000n
@@ -103,3 +103,37 @@ export const shortAddress = (address: string): string => {
 /** A node named to fit a row of a list, which is tighter still. */
 export const shortNode = (address: string): string =>
   SPECIAL.get(address) ?? shortId(address)
+
+/** How long a label can be before it is cut to fit beside a block. */
+const NAME_ROOM = 22
+
+/** What a node is called beside its block: what a label service knows it
+ * as when it knows anything, and its address otherwise. The name is what
+ * a reader recognises, and the address stays a hover away.
+ *
+ * A named seed says so, since the address is what the reader typed and a
+ * name in its place would otherwise lose the one node the query is
+ * about. An unnamed one still shows that address and needs no saying. */
+export const shortName = (
+  node: { address: string; kind: string; label?: Label | null },
+): string => {
+  if (node.label == null) return shortAddress(node.address)
+  return `${labelName(node.label)}${node.kind === 'seed' ? ' (seed)' : ''}`
+}
+
+const labelName = (label: Label): string =>
+  label.name.length > NAME_ROOM ? `${label.name.slice(0, NAME_ROOM - 1)}…` : label.name
+
+/** The concepts worth showing: unknown is the taxonomy's way of saying
+ * nothing is known, which is not worth a line of its own. */
+export const shownConcepts = (label: Label): string[] =>
+  label.concepts.filter((concept) => concept !== 'unknown')
+
+/** A label written out beside the address it belongs to: what the address
+ * is called, then what kind of thing it is. Empty when there is nothing
+ * to say, which is the caller's cue to leave the line out. */
+export const labelLine = (node: { kind: string; label?: Label | null } | undefined): string => {
+  if (node?.label == null) return ''
+  const name = `${node.label.name}${node.kind === 'seed' ? ' (seed)' : ''}`
+  return [name, ...shownConcepts(node.label)].join(' · ')
+}

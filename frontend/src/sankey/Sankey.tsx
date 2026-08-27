@@ -15,10 +15,12 @@ import {
   amountText,
   amountWithUnit,
   fullAddress,
+  labelLine,
   plain,
-  shortAddress,
   shortId,
+  shortName,
   shortNode,
+  shownConcepts,
   utc,
 } from '../format'
 import type { Link, Node, Unit } from '../types'
@@ -381,7 +383,7 @@ export default function Sankey({ nodes, links, palette, naming, unit, onOpenBund
                   dy={node.hop === 0 ? undefined : '0.35em'}
                   textAnchor={node.hop > 0 ? 'end' : node.hop < 0 ? 'start' : 'middle'}
                 >
-                  {shortAddress(node.address)}
+                  {shortName(node)}
                 </text>
               )}
             </g>
@@ -448,9 +450,18 @@ export default function Sankey({ nodes, links, palette, naming, unit, onOpenBund
 }
 
 function NodeTip({ node, total, unit }: { node: LayoutNode; total: bigint; unit: Unit }) {
+  // With a name to show, the address moves below it: the name is what a
+  // reader recognises, the address is what it actually is.
+  const concepts = node.label == null ? [] : shownConcepts(node.label)
   return (
     <>
-      <b>{fullAddress(node.address)}</b>
+      <b>
+        {node.label == null
+          ? fullAddress(node.address)
+          : `${node.label.name}${node.kind === 'seed' ? ' (seed)' : ''}`}
+      </b>
+      {node.label != null && <div className="dim">{fullAddress(node.address)}</div>}
+      {concepts.length > 0 && <div className="dim">{concepts.join(' · ')}</div>}
       <div className="dim">
         hop {node.hop} · {amountWithUnit(total, unit)}
       </div>
@@ -507,10 +518,32 @@ function summarise(link: LayoutLink) {
 const originName = (id: string, naming: Naming): string =>
   fullAddress(naming.address(id))
 
+/** What an origin is known as, under its address. Draws nothing when
+ * nothing is known, which is most addresses. */
+function OriginLabel({ id, naming }: { id: string; naming: Naming }) {
+  const line = labelLine(naming.node(id))
+  return line === '' ? null : <div className="dim">{line}</div>
+}
+
+/** An origin named for a tooltip row, which has four columns and no room
+ * for both a name and an address. The name wins where there is one: the
+ * address is a click away in the details. */
+const originShort = (id: string, naming: Naming): string => {
+  const node = naming.node(id)
+  return node?.label == null ? shortNode(naming.address(id)) : shortName(node)
+}
+
 /** The node at one end of a band. The layout replaces the ids it was
  * given with the node objects themselves. */
 const endAddress = (end: LayoutLink['source']): string =>
   fullAddress(typeof end === 'object' ? (end as LayoutNode).address : String(end))
+
+/** What one end of a band is known as, under the address itself. Draws
+ * nothing when nothing is known, which is most addresses. */
+function EndLabel({ end }: { end: LayoutLink['source'] }) {
+  const line = typeof end === 'object' ? labelLine(end as LayoutNode) : ''
+  return line === '' ? null : <div className="dim">{line}</div>
+}
 
 /** How much of a band one of its parts is. A proportion is written to one
  * decimal place, far coarser than anything a number loses, so this is one
@@ -568,7 +601,7 @@ function LinkTip({ link, naming, unit }: { link: LayoutLink; naming: Naming; uni
       <div className="tip-columns">address · hop · amount · share</div>
       {origins.slice(0, TIP_ROWS).map(([id, amount]) => (
         <div key={id}>
-          {shortNode(naming.address(id))}{' '}
+          {originShort(id, naming)}{' '}
           <span className="dim">
             · {naming.hop(id)} · {amountText(amount, unit)} · {share(amount)}
           </span>
@@ -614,9 +647,15 @@ function LinkDetails({ link, naming, unit }: { link: LayoutLink; naming: Naming;
       <h2>{amountWithUnit(link.total, unit)}</h2>
       <dl className="detail-head">
         <dt>from</dt>
-        <dd>{endAddress(link.source)}</dd>
+        <dd>
+          {endAddress(link.source)}
+          <EndLabel end={link.source} />
+        </dd>
         <dt>to</dt>
-        <dd>{endAddress(link.target)}</dd>
+        <dd>
+          {endAddress(link.target)}
+          <EndLabel end={link.target} />
+        </dd>
         <dt>event</dt>
         <dd>{plain(link.event_id)}</dd>
       </dl>
@@ -654,7 +693,10 @@ function LinkDetails({ link, naming, unit }: { link: LayoutLink; naming: Naming;
             </li>
             {origins.map(([id, amount]) => (
               <li key={id}>
-                <span className="id">{originName(id, naming)}</span>
+                <span className="id">
+                  {originName(id, naming)}
+                  <OriginLabel id={id} naming={naming} />
+                </span>
                 <span className="dim">
                   {naming.hop(id)} · {amountText(amount, unit)} ·{' '}
                   {share(amount)}

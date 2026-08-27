@@ -93,6 +93,7 @@ def run(args: argparse.Namespace, folder: Path) -> Path:
                     args.min_amount, args.max_passbook_rows)
     seed = case["address_sid"]
     token_sid = case["token_sid"]
+    labels = Labels(chain)
 
     started = time.monotonic()
     with db.connect(read_only=True) as conn:
@@ -107,12 +108,12 @@ def run(args: argparse.Namespace, folder: Path) -> Path:
 
         trace_started = time.monotonic()
         edges = trace(conn, chain, seed, window, window_start_ts, drain,
-                      Labels(chain), before_ts, token_sid, limits)
+                      labels, before_ts, token_sid, limits)
         logger.info("traced both sides in %.1fs: %d edges",
                     time.monotonic() - trace_started, len(edges))
 
     assemble_started = time.monotonic()
-    graph = assemble(edges)
+    graph = assemble(edges, labels)
     (folder / GRAPH_FILE).write_text(json.dumps(to_dict(graph), indent=2))
     logger.info("assembled and wrote %s in %.1fs: %d nodes, %d links",
                 GRAPH_FILE, time.monotonic() - assemble_started,
