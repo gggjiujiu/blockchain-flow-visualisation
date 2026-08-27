@@ -13,7 +13,6 @@
   at the burn node, the mirror of the mint the inbound side draws.
 """
 
-from collections import deque
 from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
@@ -22,7 +21,7 @@ import duckdb
 
 from backend.chains import ChainInfo
 from backend.engine.balance import cover_shortfalls
-from backend.engine.counterparties import attribute_spend, take
+from backend.engine.counterparties import Split, attribute_spend, take
 from backend.engine.datasource import fetch_bounded_passbook
 from backend.engine.edges import (
     BURN,
@@ -98,76 +97,104 @@ def expand(
     or the window's end stop it. before_ts is that end, the point past
     which a recipient's passbook is not read.
 
-    Breadth first: every spend at one hop is split before the next hop
-    starts. Two things are silently not drawn, both of them money that
-    reached no address: the fee, which is the gap between a spend and the
-    edges it produced, and whatever a recipient still held when the window
-    ended. A spend whose outputs were all change therefore produces no
-    edge at all."""
+    Breadth first, a hop at a time, and each hop in two passes: every
+    spend is opened before any is expanded, which leaves the whole hop's
+    recipients known at one point. Two things are silently not drawn,
+    both of them money that reached no address: the fee, which is the gap
+    between a spend and the edges it produced, and whatever a recipient
+    still held when the window ended. A spend whose outputs were all
+    change therefore produces no edge at all.
+
+    Who received a transfer is asked once per transfer rather than once
+    per spend: the answer does not depend on how much is being traced,
+    and haircut sends the same transfer back here once per event that
+    reached it."""
     if limits.max_out_hops <= 0:
         return []
 
     edges: list[Edge] = []
-    pending = deque(roots)
+    layer = list(roots)
+    recipients_of: dict[tuple[str, str, int], Split] = {}
 
-    while pending:
-        spend = pending.popleft()
-        recipients = take(
-            attribute_spend(conn, chain, spend.address, spend.tx_sid,
-                            spend.pair_index, spend.partition_date, token_sid),
-            spend.amount,
-        )
-        if not recipients and not chain.netted:
-            # Nobody received it and the chain names every recipient, so the
-            # transfer burned the money: the mirror of a mint, and the end
-            # of the chain. On a netted chain the same emptiness means the
-            # whole spend was the fee, which reached no address to draw.
-            edges.append(_edge(spend, BURN, spend.amount, STOP_BURN))
-            continue
-
-        for recipient, share in recipients:
-            stop = _stop_reason(spend, share, limits)
-            entries = None
-            if stop is None:
-                # The replay has to start where the recipient's balance was
-                # last zero, so this read is not bounded by the deposit's
-                # position the way the inbound side's is.
-                entries = fetch_bounded_passbook(
-                    conn, chain, recipient, limits.max_passbook_rows, token_sid,
-                    before_ts=before_ts,
-                )
-                if entries is None:
-                    stop = STOP_HIGH_TRAFFIC
-                else:
-                    # A recipient can spend money its own passbook never
-                    # records receiving, which would strand the replay. It
-                    # draws no edge here: the question on this side is where
-                    # our money went, and that money is not ours.
-                    entries = cover_shortfalls(entries)
-
-            edges.append(_edge(spend, recipient, share, stop))
-            if entries is None:
+    while layer:
+        next_layer: list[Spend] = []
+        opened = _open_layer(conn, chain, layer, recipients_of, token_sid)
+        for spend, recipients in opened:
+            if not recipients and not chain.netted:
+                # Nobody received it on a chain that names every recipient,
+                # so the transfer burned the money, the mirror of a mint. On
+                # a netted chain the same emptiness is just the fee.
+                edges.append(_edge(spend, BURN, spend.amount, STOP_BURN))
                 continue
-            trail = trace_downstream(
-                entries, recipient, spend.tx_sid, spend.block_number,
-                spend.tx_index, spend.pair_index, share, drain,
-            )
-            pending += [
-                Spend(
-                    address=recipient,
-                    tx_sid=portion.outflow.tx_sid,
-                    partition_date=portion.outflow.partition_date,
-                    block_number=portion.outflow.block_number,
-                    tx_index=portion.outflow.tx_index,
-                    pair_index=portion.outflow.pair_index,
-                    block_timestamp=portion.outflow.block_timestamp,
-                    amount=portion.amount,
-                    hop=spend.hop - 1,
-                    event_id=spend.event_id,
+
+            for recipient, share in recipients:
+                stop = _stop_reason(spend, share, limits)
+                entries = None
+                if stop is None:
+                    # Not bounded by this spend's position the way the
+                    # inbound side's read is: the replay has to start where
+                    # the recipient's balance was last zero.
+                    entries = fetch_bounded_passbook(
+                        conn, chain, recipient, limits.max_passbook_rows,
+                        token_sid, before_ts=before_ts,
+                    )
+                    if entries is None:
+                        stop = STOP_HIGH_TRAFFIC
+                    else:
+                        # A recipient can spend money its passbook never
+                        # records receiving, which would strand the replay.
+                        # That money is not ours, so it draws no edge.
+                        entries = cover_shortfalls(entries)
+
+                edges.append(_edge(spend, recipient, share, stop))
+                if entries is None:
+                    continue
+                trail = trace_downstream(
+                    entries, recipient, spend.tx_sid, spend.block_number,
+                    spend.tx_index, spend.pair_index, share, drain,
                 )
-                for portion in trail.spent
-            ]
+                next_layer += [
+                    Spend(
+                        address=recipient,
+                        tx_sid=portion.outflow.tx_sid,
+                        partition_date=portion.outflow.partition_date,
+                        block_number=portion.outflow.block_number,
+                        tx_index=portion.outflow.tx_index,
+                        pair_index=portion.outflow.pair_index,
+                        block_timestamp=portion.outflow.block_timestamp,
+                        amount=portion.amount,
+                        hop=spend.hop - 1,
+                        event_id=spend.event_id,
+                    )
+                    for portion in trail.spent
+                ]
+        layer = next_layer
     return edges
+
+
+def _open_layer(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    layer: list[Spend],
+    recipients_of: dict[tuple[str, str, int], Split],
+    token_sid: str | None,
+) -> list[tuple[Spend, list[tuple[str, Fraction]]]]:
+    """Every spend in one hop, paired with who received it and how much of
+    this spend each of them accounts for.
+
+    Opening is the reading half of the work and answers nothing about how
+    far to go, so doing it for a whole hop first costs nothing and leaves
+    every address of that hop known at one point."""
+    opened = []
+    for spend in layer:
+        transfer = (spend.address, spend.tx_sid, spend.pair_index)
+        if transfer not in recipients_of:
+            recipients_of[transfer] = attribute_spend(
+                conn, chain, spend.address, spend.tx_sid,
+                spend.pair_index, spend.partition_date, token_sid,
+            )
+        opened.append((spend, take(recipients_of[transfer], spend.amount)))
+    return opened
 
 
 def _edge(spend: Spend, dst: str, amount: Fraction, stop: str | None) -> Edge:

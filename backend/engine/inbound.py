@@ -13,7 +13,6 @@
   followed.
 """
 
-from collections import deque
 from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
@@ -125,77 +124,103 @@ def expand(
 ) -> list[Edge]:
     """Open every deposit, hop by hop, until the limits stop it.
 
-    Breadth first: every deposit at one hop is opened before the next hop
-    starts. A hop limit of 0 asks for no left side at all, which is no
-    edges rather than one layer of stopped ones.
+    Breadth first, a hop at a time, and each hop in two passes: every
+    deposit is opened before any is expanded, which leaves the whole hop's
+    payers known at one point. A hop limit of 0 means no left side at all,
+    which is no edges rather than a layer of stopped ones.
 
-    Two questions are asked once per transfer rather than once per deposit:
-    who paid into it, and what funded the payer's own spend. Neither answer
-    depends on how much of the transfer is being traced, and haircut sends
-    the same transfer back here once for every explained event it funded,
-    which on real data is dozens of times."""
+    Who paid into a transfer, and what funded that payer's own spend, are
+    asked once per transfer rather than once per deposit: neither answer
+    depends on how much is being traced, and haircut sends the same
+    transfer back here dozens of times."""
     if limits.max_in_hops <= 0:
         return []
 
     edges: list[Edge] = []
-    pending = deque(roots)
+    layer = list(roots)
     payers_of: dict[tuple[str, str, int], Split] = {}
     funding_of: dict[tuple[str, str, int], _Funding | None] = {}
 
-    while pending:
-        deposit = pending.popleft()
-        if is_unrecorded(deposit.tx_sid):
-            # Money the passbook only shows being spent. There is no
-            # transfer to open and nobody to name as its payer, so it ends
-            # here, saying that much and no more.
-            edges.append(_edge(deposit, UNRECORDED, deposit.amount, STOP_UNRECORDED))
-            continue
+    while layer:
+        next_layer: list[Deposit] = []
+        opened = _open_layer(conn, chain, layer, payers_of, token_sid)
+        for deposit, payers in opened:
+            if payers is None:
+                # Money the passbook only shows being spent. There is no
+                # transfer to open and nobody to name as its payer, so it
+                # ends here, saying that much and no more.
+                edges.append(
+                    _edge(deposit, UNRECORDED, deposit.amount, STOP_UNRECORDED)
+                )
+                continue
+            if not payers:
+                edges.append(_edge(deposit, MINT, deposit.amount, STOP_MINT))
+                continue
 
+            for payer, share in payers:
+                stop = _stop_reason(deposit, share, limits)
+                funding = None
+                if stop is None:
+                    spend = (payer, deposit.tx_sid, deposit.pair_index)
+                    if spend not in funding_of:
+                        funding_of[spend] = _payer_funding(
+                            conn, chain, payer, deposit, drain, limits, token_sid
+                        )
+                    funding = funding_of[spend]
+                    if funding is None:
+                        stop = STOP_HIGH_TRAFFIC
+
+                edges.append(_edge(deposit, payer, share, stop))
+                if funding is None:
+                    continue
+                sources = scale_sources(funding.sources, payer, deposit.tx_sid,
+                                        share, funding.total_outflow)
+                next_layer += [
+                    Deposit(
+                        address=payer,
+                        tx_sid=source.tx_sid,
+                        partition_date=source.partition_date,
+                        block_number=source.block_number,
+                        tx_index=source.tx_index,
+                        pair_index=source.pair_index,
+                        block_timestamp=source.block_timestamp,
+                        amount=source.amount,
+                        hop=deposit.hop + 1,
+                        event_id=deposit.event_id,
+                    )
+                    for source in sources
+                ]
+        layer = next_layer
+    return edges
+
+
+def _open_layer(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    layer: list[Deposit],
+    payers_of: dict[tuple[str, str, int], Split],
+    token_sid: str | None,
+) -> list[tuple[Deposit, list[tuple[str, Fraction]] | None]]:
+    """Every deposit in one hop, paired with who paid into it and how much
+    of this deposit each of them accounts for. None means there is no
+    transfer to open: the passbook only ever showed the money being spent.
+
+    Opening is the reading half of the work and answers nothing about how
+    far to go, so doing it for a whole hop first costs nothing and leaves
+    every address of that hop known at one point."""
+    opened = []
+    for deposit in layer:
+        if is_unrecorded(deposit.tx_sid):
+            opened.append((deposit, None))
+            continue
         transfer = (deposit.address, deposit.tx_sid, deposit.pair_index)
         if transfer not in payers_of:
             payers_of[transfer] = attribute_deposit(
                 conn, chain, deposit.address, deposit.tx_sid,
                 deposit.pair_index, deposit.partition_date, token_sid,
             )
-        payers = take(payers_of[transfer], deposit.amount)
-        if not payers:
-            edges.append(_edge(deposit, MINT, deposit.amount, STOP_MINT))
-            continue
-
-        for payer, share in payers:
-            stop = _stop_reason(deposit, share, limits)
-            funding = None
-            if stop is None:
-                spend = (payer, deposit.tx_sid, deposit.pair_index)
-                if spend not in funding_of:
-                    funding_of[spend] = _payer_funding(
-                        conn, chain, payer, deposit, drain, limits, token_sid
-                    )
-                funding = funding_of[spend]
-                if funding is None:
-                    stop = STOP_HIGH_TRAFFIC
-
-            edges.append(_edge(deposit, payer, share, stop))
-            if funding is None:
-                continue
-            sources = scale_sources(funding.sources, payer, deposit.tx_sid,
-                                    share, funding.total_outflow)
-            pending += [
-                Deposit(
-                    address=payer,
-                    tx_sid=source.tx_sid,
-                    partition_date=source.partition_date,
-                    block_number=source.block_number,
-                    tx_index=source.tx_index,
-                    pair_index=source.pair_index,
-                    block_timestamp=source.block_timestamp,
-                    amount=source.amount,
-                    hop=deposit.hop + 1,
-                    event_id=deposit.event_id,
-                )
-                for source in sources
-            ]
-    return edges
+        opened.append((deposit, take(payers_of[transfer], deposit.amount)))
+    return opened
 
 
 @dataclass(frozen=True)
