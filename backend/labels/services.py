@@ -76,10 +76,20 @@ class Labels:
     def get(self, address_sid: str) -> Label | None:
         """What this address is, None when nothing is known about it."""
         address = self._chain.plain_address(address_sid)
-        if address not in self._tags:
-            self.prefetch([address_sid])
-        record = self._tags.get(address)
-        return from_response(record["response"]) if record else None
+        label = self._logged(address, self._tags.get(address), "cache")
+        if address in self._tags or not self._online:
+            return label
+
+        self.prefetch([address_sid])
+        return self._logged(address, self._tags.get(address), "GraphSense")
+
+    def _logged(self, address: str, record: dict | None, source: str) -> Label | None:
+        label = from_response(record["response"]) if record else None
+        if label is None:
+            logger.info("No label for %s from %s: not found", address, source)
+        else:
+            logger.info("Label for %s from %s: %s", address, source, label.name)
+        return label
 
     def prefetch(self, address_sids: list[str]) -> None:
         """Ask about every one of these not asked about before, together.
@@ -135,17 +145,33 @@ class Labels:
             return None
         if kind == firstbits.SOURCE_BECH32:
             return address
-        if address not in self._restored:
-            try:
-                restored = firstbits.restore(address)
-            except firstbits.Unreachable as e:
-                # Temporary, so it is not written down as an answer.
-                logger.warning("Cannot restore %s (%s)", address, e)
-                return None
-            record = cache.restored_record(address, restored)
-            cache.append(self._restored_path, record)
-            self._restored[address] = record
-        return self._restored[address]["restored"]
+
+        cached = self._restored.get(address)
+        restored = self._logged_capitalisation(
+            address, cached["restored"] if cached else None, "cache"
+        )
+        if cached is not None:
+            return restored
+
+        try:
+            restored = firstbits.restore(address)
+        except firstbits.Unreachable as e:
+            # Temporary, so it is not written down as an answer.
+            logger.warning("Cannot restore %s (%s)", address, e)
+            return None
+        record = cache.restored_record(address, restored)
+        cache.append(self._restored_path, record)
+        self._restored[address] = record
+        return self._logged_capitalisation(address, restored, "firstbits")
+
+    def _logged_capitalisation(
+        self, address: str, restored: str | None, source: str
+    ) -> str | None:
+        if restored is None:
+            logger.info("No capitalisation for %s from %s: not found", address, source)
+        else:
+            logger.info("Capitalisation for %s from %s: %s", address, source, restored)
+        return restored
 
     def _record(self, summaries: list[dict]) -> None:
         """Keep what came back, under the spelling the ledger uses.

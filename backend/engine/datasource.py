@@ -35,6 +35,28 @@ class PassbookEntry:
     partition_date: date
 
 
+def has_entries(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    address_sid: str,
+    token_sid: str | None = None,
+) -> bool:
+    """Whether this address has any passbook history at all, optionally
+    narrowed to one token.
+
+    A query about an address or token with nothing on record has no reason
+    to trace or to look up token metadata, so this is worth asking before
+    either. Cheap either way: it only asks whether one row exists, not how
+    many."""
+    return conn.execute(f"""
+        SELECT EXISTS (
+            SELECT 1 FROM {chain.ledger_table}
+            WHERE address_sid = ?
+              AND token_sid = COALESCE(?, token_sid)
+        )
+    """, [address_sid, token_sid]).fetchall()[0][0]
+
+
 def fetch_passbook(
     conn: duckdb.DuckDBPyConnection,
     chain: ChainInfo,

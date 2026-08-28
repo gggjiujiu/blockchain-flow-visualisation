@@ -34,6 +34,11 @@ class ChainInfo:
     graphsense: str  # currency code in GraphSense URLs, e.g. "btc"
     case_sensitive_addresses: bool  # whether the original capitalisation has to
                      # be restored before a label lookup will match
+    geckoterminal: str | None  # network code in GeckoTerminal URLs, e.g. "eth";
+                     # None where token metadata is never looked up (Bitcoin
+                     # has no contract tokens)
+    token_required: bool  # whether a query must name a token; true for
+                     # Ethereum, whose native coin this project does not trace
 
     @property
     def ledger_table(self) -> str:
@@ -69,23 +74,14 @@ _REGISTRY: dict[str, ChainInfo] = {
     "ethereum": ChainInfo(id="ethereum", ledger_sid="ethereum-mainnet",
                           sid_prefix="1", decimals=18, symbol="ETH",
                           netted=False, graphsense="eth",
-                          case_sensitive_addresses=False),
+                          case_sensitive_addresses=False,
+                          geckoterminal="eth", token_required=True),
     "bitcoin": ChainInfo(id="bitcoin", ledger_sid="bitcoin-mainnet",
                          sid_prefix="0", decimals=8, symbol="BTC",
                          netted=True, graphsense="btc",
-                         case_sensitive_addresses=True),
+                         case_sensitive_addresses=True,
+                         geckoterminal=None, token_required=False),
 }
-
-
-def unit_for(chain: ChainInfo, token_sid: str | None) -> Unit:
-    """The unit a query reports amounts in.
-
-    Naming no token means the chain's own coin, which is every Bitcoin
-    query. A named token is unknown until the upstream token registry is
-    read."""
-    if token_sid is None:
-        return Unit(chain.decimals, chain.symbol)
-    return Unit(None, None)
 
 
 def all_ids() -> list[str]:

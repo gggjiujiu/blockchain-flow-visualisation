@@ -4,6 +4,7 @@ Run it with:
     uvicorn backend.api:app --reload --reload-dir backend --port 8000
 """
 
+# import logging
 import time
 from dataclasses import asdict
 from datetime import date
@@ -12,17 +13,29 @@ from fractions import Fraction
 from fastapi import FastAPI, HTTPException
 
 from backend import chains, db
+from backend.chains import Unit
 from backend.engine import methods
+from backend.engine.datasource import has_entries
 from backend.engine.edges import Limits
 from backend.engine.query import build_edges
 from backend.labels.services import Labels
+from backend.logsetup import setup_logging
 from backend.sankey.assemble import assemble, to_dict
 from backend.timeutil import window_bounds
+from backend.tokens.services import unit_for
 
 # Problems in the request or in the data the request asks about: a wrong
 # chain, an address with no passbook, a negative balance. Anything else is
 # a bug here and is left to become a 500.
 CLIENT_ERRORS = (ValueError, RuntimeError, KeyError)
+
+# Two ways to watch what a label or token lookup found. Uncomment the
+# import above with this one for a persisted log file plus the console,
+# the same as every CLI entry point gets:
+setup_logging("api")
+# Or console only, no file, easy to switch off again by commenting out:
+# logging.getLogger("backend").setLevel(logging.INFO)
+# logging.getLogger("backend").addHandler(logging.StreamHandler())
 
 app = FastAPI(title="Blockchain flow visualisation")
 
@@ -61,19 +74,28 @@ def query(
         # the data names both with a chain in front and in lower case.
         seed = chain_info.address_sid(address)
         token_sid = chain_info.token_sid(token) if token else None
+        if chain_info.token_required and token_sid is None:
+            raise ValueError(f"{chain_info.id} queries must name a token")
 
-        unit = chains.unit_for(chain_info, token_sid)
-        # Fraction keeps the decimal exact; float would not.
-        limits = Limits(max_in_hops, max_out_hops,
-                        Fraction(min_amount) * unit.scale,
-                        max_passbook_rows)
         # One per request: it holds a snapshot of the label cache, and a
         # long-lived one would never see what other runs have looked up.
         labels = Labels(chain_info)
 
         with db.connect(read_only=True) as conn:
-            edges = build_edges(conn, chain_info, seed, window_start_ts,
-                                drain, labels, before_ts, token_sid, limits)
+            if has_entries(conn, chain_info, seed, token_sid):
+                unit = unit_for(chain_info, token_sid)
+                # Fraction keeps the decimal exact; float would not.
+                limits = Limits(max_in_hops, max_out_hops,
+                                Fraction(min_amount) * unit.scale,
+                                max_passbook_rows)
+                edges = build_edges(conn, chain_info, seed, window_start_ts,
+                                    drain, labels, before_ts, token_sid, limits)
+            else:
+                # Nothing to trace and nothing worth asking a label or token
+                # service about, so the picture is the empty one either
+                # would have produced anyway.
+                unit = Unit(None, None)
+                edges = []
     except CLIENT_ERRORS as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
