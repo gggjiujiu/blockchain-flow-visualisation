@@ -8,6 +8,7 @@ the DB path in one place.
 
 from collections.abc import Generator
 from contextlib import contextmanager
+from pathlib import Path
 
 import duckdb
 
@@ -19,9 +20,13 @@ MEMORY_LIMIT = "70GB"
 
 
 @contextmanager
-def connect(read_only: bool = False) -> Generator[duckdb.DuckDBPyConnection]:
+def connect(
+    read_only: bool = False, path: Path = DB_PATH
+) -> Generator[duckdb.DuckDBPyConnection]:
+    """The live database unless another is named, which only rebuilding a
+    database into a second file has any use for."""
     SPILL_DIR.mkdir(parents=True, exist_ok=True)
-    conn = duckdb.connect(str(DB_PATH), read_only=read_only)
+    conn = duckdb.connect(str(path), read_only=read_only)
     try:
         conn.execute(f"SET memory_limit='{MEMORY_LIMIT}'")
         conn.execute(f"SET temp_directory='{SPILL_DIR}'")
