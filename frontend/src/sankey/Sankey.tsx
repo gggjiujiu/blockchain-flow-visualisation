@@ -12,6 +12,7 @@ import { descending } from './origins'
 import { blend, type Naming, type Palette } from './colour'
 import {
   approx,
+  addSeed,
   amountText,
   amountWithUnit,
   fullAddress,
@@ -455,11 +456,7 @@ function NodeTip({ node, total, unit }: { node: LayoutNode; total: bigint; unit:
   const concepts = node.label == null ? [] : shownConcepts(node.label)
   return (
     <>
-      <b>
-        {node.label == null
-          ? fullAddress(node.address)
-          : `${node.label.name}${node.kind === 'seed' ? ' (seed)' : ''}`}
-      </b>
+      <b>{addSeed(node, node.label == null ? fullAddress(node.address) : node.label.name)}</b>
       {node.label != null && <div className="dim">{fullAddress(node.address)}</div>}
       {concepts.length > 0 && <div className="dim">{concepts.join(' · ')}</div>}
       <div className="dim">
@@ -515,8 +512,13 @@ function summarise(link: LayoutLink) {
   }
 }
 
-const originName = (id: string, naming: Naming): string =>
-  fullAddress(naming.address(id))
+/** An origin's address, marked as the seed when it is one: address stays
+ * primary here, unlike originShort below, where a label takes over. */
+const originName = (id: string, naming: Naming): string => {
+  const node = naming.node(id)
+  const address = fullAddress(naming.address(id))
+  return node === undefined ? address : addSeed(node, address)
+}
 
 /** What an origin is known as, under its address. Draws nothing when
  * nothing is known, which is most addresses. */
@@ -527,16 +529,20 @@ function OriginLabel({ id, naming }: { id: string; naming: Naming }) {
 
 /** An origin named for a tooltip row, which has four columns and no room
  * for both a name and an address. The name wins where there is one: the
- * address is a click away in the details. */
+ * address is a click away in the details. shortName itself marks the
+ * seed, labelled or not. */
 const originShort = (id: string, naming: Naming): string => {
   const node = naming.node(id)
-  return node?.label == null ? shortNode(naming.address(id)) : shortName(node)
+  return node === undefined ? shortNode(naming.address(id)) : shortName(node)
 }
 
-/** The node at one end of a band. The layout replaces the ids it was
- * given with the node objects themselves. */
-const endAddress = (end: LayoutLink['source']): string =>
-  fullAddress(typeof end === 'object' ? (end as LayoutNode).address : String(end))
+/** The node at one end of a band, marked as the seed when it is one. The
+ * layout replaces the ids it was given with the node objects themselves;
+ * the seed can only ever arrive that way, an id never names it. */
+const endAddress = (end: LayoutLink['source']): string => {
+  const address = fullAddress(typeof end === 'object' ? (end as LayoutNode).address : String(end))
+  return typeof end === 'object' ? addSeed(end as LayoutNode, address) : address
+}
 
 /** What one end of a band is known as, under the address itself. Draws
  * nothing when nothing is known, which is most addresses. */

@@ -111,15 +111,19 @@ const NAME_ROOM = 22
  * as when it knows anything, and its address otherwise. The name is what
  * a reader recognises, and the address stays a hover away.
  *
- * A named seed says so, since the address is what the reader typed and a
- * name in its place would otherwise lose the one node the query is
- * about. An unnamed one still shows that address and needs no saying. */
+ * The seed says so regardless: a name in its place, or the graph's
+ * colour coding alone, is not enough to keep it obviously the one node
+ * the query is about. */
 export const shortName = (
   node: { address: string; kind: string; label?: Label | null },
-): string => {
-  if (node.label == null) return shortAddress(node.address)
-  return `${labelName(node.label)}${node.kind === 'seed' ? ' (seed)' : ''}`
-}
+): string => addSeed(node, node.label == null ? shortAddress(node.address) : labelName(node.label))
+
+/** Whether a node is the seed is a fact about the node, not about whether
+ * it happens to carry a label, so this is called wherever a node's name
+ * is built rather than folded into any one of them: an address-first
+ * display needs it exactly as much as a label-first one does. */
+export const addSeed = (node: { kind: string }, name: string): string =>
+  node.kind === 'seed' ? `${name} (seed)` : name
 
 const labelName = (label: Label): string =>
   label.name.length > NAME_ROOM ? `${label.name.slice(0, NAME_ROOM - 1)}…` : label.name
@@ -129,11 +133,12 @@ const labelName = (label: Label): string =>
 export const shownConcepts = (label: Label): string[] =>
   label.concepts.filter((concept) => concept !== 'unknown')
 
-/** A label written out beside the address it belongs to: what the address
- * is called, then what kind of thing it is. Empty when there is nothing
- * to say, which is the caller's cue to leave the line out. */
-export const labelLine = (node: { kind: string; label?: Label | null } | undefined): string => {
+/** A label's own details, written out under the address it belongs to:
+ * its name, then what kind of thing it is. Empty when there is nothing to
+ * say, which is the caller's cue to leave the line out. Seed status is
+ * not repeated here: shortName/fullName already said so on the line this
+ * one sits under. */
+export const labelLine = (node: { label?: Label | null } | undefined): string => {
   if (node?.label == null) return ''
-  const name = `${node.label.name}${node.kind === 'seed' ? ' (seed)' : ''}`
-  return [name, ...shownConcepts(node.label)].join(' · ')
+  return [node.label.name, ...shownConcepts(node.label)].join(' · ')
 }

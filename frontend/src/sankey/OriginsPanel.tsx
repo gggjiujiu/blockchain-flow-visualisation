@@ -14,7 +14,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { OTHER, type Naming, type Palette } from './colour'
 import { byAddress, bySize } from './origins'
-import { approx, amountText, amountWithUnit, fullAddress, labelLine, shortNode } from '../format'
+import {
+  addSeed,
+  approx,
+  amountText,
+  amountWithUnit,
+  fullAddress,
+  labelLine,
+  shortNode,
+} from '../format'
 import type { Unit } from '../types'
 
 interface Props {
@@ -26,8 +34,30 @@ interface Props {
   unit: Unit
 }
 
+/** An origin's address, marked as the seed when it is one. Address stays
+ * primary throughout this panel; a label is always the line underneath. */
 const name = (id: string, naming: Naming): string =>
-  fullAddress(naming.address(id))
+  markedAddress(id, naming, fullAddress)
+
+/** The same, cut to fit the panel's own narrow rows. */
+const panelName = (id: string, naming: Naming): string =>
+  markedAddress(id, naming, shortNode)
+
+const markedAddress = (
+  id: string, naming: Naming, format: (address: string) => string,
+): string => {
+  const node = naming.node(id)
+  const address = format(naming.address(id))
+  return node === undefined ? address : addSeed(node, address)
+}
+
+/** The same, for the "by address" list, which is keyed by the address
+ * itself rather than by any one node reached at it. */
+const addressName = (address: string, naming: Naming): string => {
+  const node = naming.nodeOfAddress(address)
+  const text = fullAddress(address)
+  return node === undefined ? text : addSeed(node, text)
+}
 
 /** What an address is known as, on the line under it. Draws nothing
  * when nothing is known, which is most addresses. */
@@ -104,7 +134,7 @@ export default function OriginsPanel({ palette, naming, unit }: Props) {
           <li key={key}>
             <span className="swatch" style={{ background: palette.colours.get(key) }} />
             <span className="legend-name">
-              {shortNode(naming.address(key))}
+              {panelName(key, naming)}
               <span className="dim"> · {naming.hop(key)}</span>
             </span>
             <LegendLabel line={labelLine(naming.node(key))} />
@@ -208,7 +238,7 @@ export default function OriginsPanel({ palette, naming, unit }: Props) {
               {addresses.map((entry) => (
                 <li key={entry.address}>
                   <span className="id">
-                    {fullAddress(entry.address)}
+                    {addressName(entry.address, naming)}
                     <Beneath line={labelLine(naming.nodeOfAddress(entry.address))} />
                   </span>
                   <span className="dim">
