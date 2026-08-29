@@ -88,20 +88,3 @@ def scalar(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
     if row is None:
         raise RuntimeError(f"query returned no rows: {sql[:80]}")
     return row[0]
-
-
-def link_parquet(source_dir: Path, target_dir: Path) -> None:
-    """Point a copy at the same raw day files as the source.
-
-    A query reads the ledger and the day files both, so a copy is only
-    usable with them beside it. They are hundreds of gigabytes and read
-    only in use, so a link is right and a second copy would be waste.
-    """
-    source_link = source_dir / "parquet"
-    if not source_link.exists():
-        print("no parquet beside the source, skipping the link")
-        return
-    target_link = target_dir / "parquet"
-    if not target_link.exists():
-        target_link.symlink_to(source_link.resolve())
-        print(f"linked {target_link} -> {source_link.resolve()}")

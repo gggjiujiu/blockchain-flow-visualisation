@@ -32,6 +32,7 @@ from backend.engine import (
     query,
 )
 from backend.engine.edges import Limits
+from backend.labels.services import Labels
 from backend.timeutil import window_bounds
 from benchmark.common import log_to
 
@@ -84,9 +85,19 @@ def install_timers() -> None:
     outbound.attribute_spend = timed(
         "attribute_spend (incl. net_tx_rows)", outbound.attribute_spend)
 
-    inbound.trace_upstream = timed("trace_upstream (cpu)", inbound.trace_upstream)
-    outbound.trace_downstream = timed(
-        "trace_downstream (cpu)", outbound.trace_downstream)
+    # Each side is two halves: the first explains a counterparty's whole
+    # spend or deposit and is cached, the second cuts this event's share
+    # out of it.
+    inbound.attribute_payer_spend = timed(
+        "attribute_payer_spend (cpu)", inbound.attribute_payer_spend)
+    inbound.scale_sources = timed("scale_sources (cpu)", inbound.scale_sources)
+    outbound.attribute_recipient_deposit = timed(
+        "attribute_recipient_deposit (cpu)", outbound.attribute_recipient_deposit)
+    outbound.scale_trail = timed("scale_trail (cpu)", outbound.scale_trail)
+
+    # Labels decide where tracing stops, and a miss can reach the network.
+    Labels.prefetch = timed("labels.prefetch (may hit network)", Labels.prefetch)
+    Labels.get = timed("labels.get", Labels.get)
 
 
 def report(edges_count: int, wall: float, replay_s: float, trace_s: float) -> None:
@@ -114,6 +125,7 @@ def main() -> None:
     limits = Limits(MAX_IN_HOPS, MAX_OUT_HOPS, MIN_AMOUNT, Limits.max_passbook_rows)
     chain = chains.get("bitcoin")
     drain = methods.get(METHOD)
+    labels = Labels(chain)
 
     print(f"database: {DB_PATH}", flush=True)
 
@@ -121,12 +133,12 @@ def main() -> None:
     with db.connect(read_only=True) as conn:
         started = time.perf_counter()
         _, window = query.replay_seed_window(
-            conn, SEED, window_start_ts, drain, before_ts, None)
+            conn, chain, SEED, window_start_ts, drain, before_ts, None)
         replay_s = time.perf_counter() - started
 
         started = time.perf_counter()
         edges = query.trace(conn, chain, SEED, window, window_start_ts, drain,
-                            before_ts, None, limits)
+                            labels, before_ts, None, limits)
         trace_s = time.perf_counter() - started
     wall = time.perf_counter() - wall
 

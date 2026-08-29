@@ -21,7 +21,10 @@ from pathlib import Path
 
 import duckdb
 
-from benchmark.common import link_parquet, log_to, make_read_only, scalar
+from backend import chains
+from benchmark.common import log_to, make_read_only, scalar
+
+TABLE = chains.get("bitcoin").ledger_table
 
 
 def main() -> None:
@@ -52,14 +55,14 @@ def main() -> None:
     conn = duckdb.connect(str(args.target))
     before = args.target.stat().st_size
 
+    # Timed through the close, since that is where DuckDB writes what the
+    # index build left outstanding.
     started = time.perf_counter()
-    conn.execute("CREATE INDEX ledger_address ON ledger (address_sid)")
+    conn.execute(f"CREATE INDEX ledger_address ON {TABLE} (address_sid)")
+    rows = scalar(conn, f"SELECT count(*) FROM {TABLE}")
+    conn.close()
     index_s = time.perf_counter() - started
 
-    rows = scalar(conn, "SELECT count(*) FROM ledger")
-    conn.close()
-
-    link_parquet(args.source.parent, args.target.parent)
     after = args.target.stat().st_size
     make_read_only(args.target)
 

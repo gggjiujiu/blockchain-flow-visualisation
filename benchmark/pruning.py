@@ -25,9 +25,11 @@ from pathlib import Path
 
 import duckdb
 
+from backend import chains
 from backend.config import DATA_DIR, DB_PATH, LOG_DIR
 from benchmark.common import log_to
 
+TABLE = chains.get("bitcoin").ledger_table
 COLUMNS = "block_number, tx_index, tx_sid, net_amount, block_timestamp, partition_date"
 LOOKUPS = 30
 SAMPLE_DAY = "2012-03-07"
@@ -73,7 +75,7 @@ def main() -> None:
     # Ordered so a rerun picks the same blocks: without it the LIMIT takes
     # whichever 30 the scan reaches first, and the row counts move about.
     blocks = [row[0] for row in conn.execute(
-        "SELECT DISTINCT block_number FROM ledger "
+        f"SELECT DISTINCT block_number FROM {TABLE} "
         f"WHERE partition_date = DATE '{SAMPLE_DAY}' "
         f"ORDER BY block_number LIMIT {LOOKUPS}").fetchall()]
 
@@ -82,11 +84,11 @@ def main() -> None:
 
     scattered = bench(
         conn, "address_sid = ?   (not the sort order: no skipping)",
-        f"SELECT {COLUMNS} FROM ledger WHERE address_sid = ? LIMIT 100001",
+        f"SELECT {COLUMNS} FROM {TABLE} WHERE address_sid = ? LIMIT 100001",
         addresses)
     ordered = bench(
         conn, "block_number = ?  (is the sort order: skipping works)",
-        f"SELECT {COLUMNS} FROM ledger WHERE block_number = ? LIMIT 100001",
+        f"SELECT {COLUMNS} FROM {TABLE} WHERE block_number = ? LIMIT 100001",
         blocks)
 
     print(f"\nbeing able to skip row groups is worth {scattered / ordered:.0f}x here")
