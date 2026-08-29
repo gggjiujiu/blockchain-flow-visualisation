@@ -22,7 +22,7 @@ import duckdb
 from backend.chains import ChainInfo
 from backend.engine.balance import cover_shortfalls
 from backend.engine.counterparties import Split, attribute_spend, take
-from backend.engine.datasource import fetch_bounded_passbook
+from backend.engine.datasource import PassbookEntry, fetch_bounded_passbook
 from backend.engine.edges import (
     BURN,
     STOP_BELOW_THRESHOLD,
@@ -32,7 +32,7 @@ from backend.engine.edges import (
     Edge,
     Limits,
 )
-from backend.engine.hops import trace_downstream
+from backend.engine.hops import attribute_recipient_deposit, scale_trail
 from backend.engine.queue_replay import Drain, WindowAttribution
 from backend.labels.services import Labels
 
@@ -118,6 +118,7 @@ def expand(
     edges: list[Edge] = []
     layer = list(roots)
     recipients_of: dict[tuple[str, str, int], Split] = {}
+    forwarding_of: dict[tuple[str, str, int], _Forwarding | None] = {}
 
     while layer:
         next_layer: list[Spend] = []
@@ -139,30 +140,23 @@ def expand(
                     if label is not None and label.stops:
                         stop = STOP_CONCEPT
 
-                entries = None
+                forwarding = None
                 if stop is None:
-                    # Not bounded by this spend's position the way the
-                    # inbound side's read is: the replay has to start where
-                    # the recipient's balance was last zero.
-                    entries = fetch_bounded_passbook(
-                        conn, chain, recipient, limits.max_passbook_rows,
-                        token_sid, before_ts=before_ts,
-                    )
-                    if entries is None:
+                    deposit = (recipient, spend.tx_sid, spend.pair_index)
+                    if deposit not in forwarding_of:
+                        forwarding_of[deposit] = _recipient_forwarding(
+                            conn, chain, recipient, spend, drain, limits,
+                            before_ts, token_sid,
+                        )
+                    forwarding = forwarding_of[deposit]
+                    if forwarding is None:
                         stop = STOP_HIGH_TRAFFIC
-                    else:
-                        # A recipient can spend money its passbook never
-                        # records receiving, which would strand the replay.
-                        # That money is not ours, so it draws no edge.
-                        entries = cover_shortfalls(entries)
 
                 edges.append(_edge(spend, recipient, share, stop))
-                if entries is None:
+                if forwarding is None:
                     continue
-                trail = trace_downstream(
-                    entries, recipient, spend.tx_sid, spend.block_number,
-                    spend.tx_index, spend.pair_index, share, drain,
-                )
+                trail = scale_trail(forwarding.taken, recipient, spend.tx_sid,
+                                    share, forwarding.total_deposit)
                 next_layer += [
                     Spend(
                         address=recipient,
@@ -222,6 +216,45 @@ def _open_layer(
             )
         opened.append((spend, take(recipients_of[transfer], spend.amount)))
     return opened
+
+
+@dataclass(frozen=True)
+class _Forwarding:
+    """Where a recipient's whole deposit went next, before it is cut down
+    to the portion any one event traced."""
+    taken: list[tuple[PassbookEntry, int]]
+    total_deposit: int
+
+
+def _recipient_forwarding(
+    conn: duckdb.DuckDBPyConnection,
+    chain: ChainInfo,
+    recipient: str,
+    spend: Spend,
+    drain: Drain,
+    limits: Limits,
+    before_ts: int | None,
+    token_sid: str | None,
+) -> _Forwarding | None:
+    """Where the recipient took this deposit next, None when its passbook
+    is too long to replay."""
+    # Not bounded by this spend's position the way the inbound side's read
+    # is: the replay has to start where the recipient's balance was last
+    # zero, and run to the window's end.
+    entries = fetch_bounded_passbook(
+        conn, chain, recipient, limits.max_passbook_rows,
+        token_sid, before_ts=before_ts,
+    )
+    if entries is None:
+        return None
+    # A recipient can spend money its passbook never records receiving,
+    # which would strand the replay. That money is not ours, so it draws
+    # no edge.
+    taken, total_deposit = attribute_recipient_deposit(
+        cover_shortfalls(entries), recipient, spend.tx_sid, spend.block_number,
+        spend.tx_index, spend.pair_index, drain,
+    )
+    return _Forwarding(taken, total_deposit)
 
 
 def _edge(spend: Spend, dst: str, amount: Fraction, stop: str | None) -> Edge:

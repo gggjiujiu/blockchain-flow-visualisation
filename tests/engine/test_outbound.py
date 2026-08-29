@@ -16,7 +16,6 @@ from backend.engine.edges import (
     Edge,
     Limits,
 )
-from backend.engine.hops import DownstreamTrail, SpentPortion
 from backend.engine.methods import drain_fifo
 from backend.engine.outbound import STOP_BURN, Spend, expand, seed_spends
 from backend.engine.queue_replay import AttributedSource, QueueLot, WindowAttribution
@@ -76,28 +75,28 @@ def stub(monkeypatch):
             if length > max_rows:
                 return None
             # Real entries, because expand covers shortfalls on what it
-            # reads; trace_downstream is stubbed and ignores them.
+            # reads; the attribution is stubbed and ignores them.
             return [PassbookEntry(0, 0, 0, f"{address}-in", 1, 0, DAY)]
 
-        def fake_trace_downstream(entries, address, tx_sid, block_number, tx_index,
-                                  pair_index, contribution, drain):
-            spent = [
-                SpentPortion(
-                    PassbookEntry(block_number=index, tx_index=0, pair_index=0,
-                                  tx_sid=out_tx, net=-1,
-                                  block_timestamp=index * 100, partition_date=DAY),
-                    contribution * Fraction(portion),
-                )
+        def fake_attribute_recipient_deposit(entries, address, tx_sid, block_number,
+                                             tx_index, pair_index, drain):
+            # Amounts are against the whole deposit, since scaling them to
+            # what any one event traced is scale_trail's job and stays real.
+            taken = [
+                (PassbookEntry(block_number=index, tx_index=0, pair_index=0,
+                               tx_sid=out_tx, net=-1,
+                               block_timestamp=index * 100, partition_date=DAY),
+                 int(Fraction(portion) * WHOLE_SPEND))
                 for index, (out_tx, portion) in enumerate(
                     onward.get(address, []), start=10
                 )
             ]
-            taken = sum((portion.amount for portion in spent), Fraction(0))
-            return DownstreamTrail(spent=spent, remaining=contribution - taken)
+            return taken, WHOLE_SPEND
 
         monkeypatch.setattr(outbound, "attribute_spend", fake_attribute_spend)
         monkeypatch.setattr(outbound, "fetch_bounded_passbook", fake_fetch_bounded_passbook)
-        monkeypatch.setattr(outbound, "trace_downstream", fake_trace_downstream)
+        monkeypatch.setattr(outbound, "attribute_recipient_deposit",
+                            fake_attribute_recipient_deposit)
     return _install
 
 

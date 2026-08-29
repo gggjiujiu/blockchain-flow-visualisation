@@ -187,26 +187,21 @@ def trace_upstream(
     return scale_sources(sources, payer_address, tx_sid, contribution, total_outflow)
 
 
-def trace_downstream(
+def attribute_recipient_deposit(
     entries: list[PassbookEntry],
     address: str,
     tx_sid: str,
     block_number: int,
     tx_index: int,
     pair_index: int,
-    contribution: Fraction,
     drain: Drain,
-) -> DownstreamTrail:
-    """Find where money we handed to `address` went next.
+) -> tuple[list[tuple[PassbookEntry, int]], int]:
+    """Find which of address's later outflows spent the deposit at
+    (block_number, tx_index, pair_index), and how big that deposit was.
 
-    entries is that address's passbook running past the deposit, usually
-    to the query window's end, which is where tracing stops.
-
-    contribution is how much of that deposit is the money being traced;
-    the rest of it came from other payers in the same transaction. Since
-    the address's queue holds the deposit as one lot, an outflow drawing
-    on that lot takes our share of it in proportion, which is what each
-    amount here is scaled by."""
+    Nothing here depends on how much of the deposit is being traced, so
+    one answer serves every explained event that reaches this deposit.
+    Cutting it down to a portion is scale_trail."""
     target_index = _locate(entries, block_number, tx_index, pair_index)
     if target_index is None:
         raise RuntimeError(
@@ -224,27 +219,57 @@ def trace_downstream(
         raise ValueError(
             f"{address}'s entry for {tx_sid} is not a deposit (net={target.net})"
         )
-    if contribution > target.net:
-        raise ValueError(
-            f"contribution {contribution} exceeds {address}'s "
-            f"net deposit {target.net} in {tx_sid}"
-        )
 
     # The queue has to be rebuilt from a point where it was empty, or the
     # deposit's place in it, and so what gets spent first, would be guesswork.
     replay_start = find_replay_start(address, entries, end=target_index)
+    taken = list(trace_lot_forward(
+        entries, replay_start, tx_sid, target.pair_index, drain
+    ))
+    return taken, target.net
 
-    ratio = Fraction(contribution, target.net)
-    spent = [
-        SpentPortion(outflow, taken * ratio)
-        for outflow, taken in trace_lot_forward(
-            entries, replay_start, tx_sid, target.pair_index, drain
+
+def scale_trail(
+    taken: list[tuple[PassbookEntry, int]],
+    address: str,
+    tx_sid: str,
+    contribution: Fraction,
+    total_deposit: int,
+) -> DownstreamTrail:
+    """Cut a deposit's onward spending down to the portion being traced.
+    Money carries no mark, so every outflow takes our share in proportion."""
+    if contribution > total_deposit:
+        raise ValueError(
+            f"contribution {contribution} exceeds {address}'s "
+            f"net deposit {total_deposit} in {tx_sid}"
         )
-    ]
+    ratio = Fraction(contribution, total_deposit)
+    spent = [SpentPortion(outflow, amount * ratio) for outflow, amount in taken]
     return DownstreamTrail(
         spent=spent,
         remaining=contribution - sum((portion.amount for portion in spent), Fraction(0)),
     )
+
+
+def trace_downstream(
+    entries: list[PassbookEntry],
+    address: str,
+    tx_sid: str,
+    block_number: int,
+    tx_index: int,
+    pair_index: int,
+    contribution: Fraction,
+    drain: Drain,
+) -> DownstreamTrail:
+    """Find where money we handed to `address` went next, scaled to the
+    portion (contribution) being traced.
+
+    entries is that address's passbook running past the deposit, usually
+    to the query window's end, which is where tracing stops."""
+    taken, total_deposit = attribute_recipient_deposit(
+        entries, address, tx_sid, block_number, tx_index, pair_index, drain
+    )
+    return scale_trail(taken, address, tx_sid, contribution, total_deposit)
 
 
 def _locate(
