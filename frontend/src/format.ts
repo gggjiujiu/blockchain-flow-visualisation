@@ -52,6 +52,41 @@ export const amountWithUnit = (millionths: bigint, unit: Unit): string =>
     ? amountText(millionths, unit)
     : `${amountText(millionths, unit)} ${unit.symbol}`
 
+/** How many figures an amount keeps where a column has no room for all of
+ * them. Eight tells two amounts apart at a glance, which is all a list of
+ * them is read for, and still leaves a few decimal places on the sums a
+ * chain actually deals in. */
+const ROUGH_FIGURES = 8
+
+/**
+ * An amount cut to a few figures, for a narrow column where the whole of
+ * it would wrap: 25033.03999999 reads "25033.039" and 0.0031383958 reads
+ * "0.0031383958".
+ *
+ * Only ever for a figure that is also written out somewhere else, since
+ * this one is not the exact amount and does not say so.
+ */
+export const roughAmount = (millionths: bigint, unit: Unit): string => {
+  const text = amountText(millionths, unit)
+  // Already too small to write, and cutting it further would say nothing.
+  if (text.startsWith('<')) return text
+  const [whole, fraction = ''] = text.split('.')
+  // Below one there is no whole part to spend the figures on, and the
+  // leading zeros do not count either, being where the number is rather
+  // than what it says.
+  const digits = whole === '0'
+    ? ROUGH_FIGURES + fraction.length - fraction.replace(/^0+/, '').length
+    : ROUGH_FIGURES - whole.length
+  const kept = fraction.slice(0, Math.max(0, digits)).replace(/0+$/, '')
+  return kept === '' ? whole : `${whole}.${kept}`
+}
+
+/** The same naming its unit. */
+export const roughWithUnit = (millionths: bigint, unit: Unit): string =>
+  unit.symbol === null
+    ? roughAmount(millionths, unit)
+    : `${roughAmount(millionths, unit)} ${unit.symbol}`
+
 /** An amount as a number, for the geometry and the colours. Exactness is
  * pointless there: a band is a few hundred pixels wide however many
  * digits its amount has. Never use it for anything the reader reads. */

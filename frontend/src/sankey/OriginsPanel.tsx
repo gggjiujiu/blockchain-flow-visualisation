@@ -119,7 +119,7 @@ export default function OriginsPanel({ palette, naming, unit }: Props) {
   return (
     <>
       <div className="origins">
-        <span className="status">Origins</span>
+        <span className="section">Origins</span>
         <button type="button" className="origins-open" onClick={() => setOpen(true)}>
           All origins ({palette.ranked.length}) ▸
         </button>

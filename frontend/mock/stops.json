@@ -1,0 +1,766 @@
+{
+ "nodes": [
+  {
+   "id": "2:0_1emma4k8s2p9qvd4m",
+   "address": "0_1emma4k8s2p9qvd4m",
+   "hop": 2,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "2:0_1frank7h4x6r2t8wn",
+   "address": "0_1frank7h4x6r2t8wn",
+   "hop": 2,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "1:0_1alice3k8s2p9qvd4m",
+   "address": "0_1alice3k8s2p9qvd4m",
+   "hop": 1,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "1:0_1bob7h4x6r2t8wnz5c",
+   "address": "0_1bob7h4x6r2t8wnz5c",
+   "hop": 1,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "1:0_1carol2m8j4b6n0xr",
+   "address": "0_1carol2m8j4b6n0xr",
+   "hop": 1,
+   "kind": "address",
+   "label": {
+    "name": "Bitstamp",
+    "concepts": [
+     "exchange"
+    ]
+   }
+  },
+  {
+   "id": "1:0_1dave9d3v5y7k1q6fs",
+   "address": "0_1dave9d3v5y7k1q6fs",
+   "hop": 1,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "1:mint",
+   "address": "mint",
+   "hop": 1,
+   "kind": "mint",
+   "label": null
+  },
+  {
+   "id": "1:unrecorded",
+   "address": "unrecorded",
+   "hop": 1,
+   "kind": "unrecorded",
+   "label": null
+  },
+  {
+   "id": "0:0_1seedw5t3g9h2l4pc",
+   "address": "0_1seedw5t3g9h2l4pc",
+   "hop": 0,
+   "kind": "seed",
+   "label": {
+    "name": "aaronbarr",
+    "concepts": [
+     "unknown"
+    ]
+   }
+  },
+  {
+   "id": "-1:0_1grace8f6c1e3a7u9k",
+   "address": "0_1grace8f6c1e3a7u9k",
+   "hop": -1,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "-1:0_1heidi5n2q8w4z6ty",
+   "address": "0_1heidi5n2q8w4z6ty",
+   "hop": -1,
+   "kind": "address",
+   "label": {
+    "name": "DeepBit",
+    "concepts": [
+     "mining_pool"
+    ]
+   }
+  },
+  {
+   "id": "-1:0_1ivan6b3x9m1c5rjp",
+   "address": "0_1ivan6b3x9m1c5rjp",
+   "hop": -1,
+   "kind": "address",
+   "label": {
+    "name": "Kraken",
+    "concepts": [
+     "exchange",
+     "market"
+    ]
+   }
+  },
+  {
+   "id": "-1:0_1judy4t7g2v8h3ekl",
+   "address": "0_1judy4t7g2v8h3ekl",
+   "hop": -1,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "-1:0_1kevin1s5d9f2a7qm",
+   "address": "0_1kevin1s5d9f2a7qm",
+   "hop": -1,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "-1:burn",
+   "address": "burn",
+   "hop": -1,
+   "kind": "burn",
+   "label": null
+  },
+  {
+   "id": "-2:0_1liam3z6r8y4u1nbc",
+   "address": "0_1liam3z6r8y4u1nbc",
+   "hop": -2,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "-2:0_1mona7c2k5p9x3wdv",
+   "address": "0_1mona7c2k5p9x3wdv",
+   "hop": -2,
+   "kind": "address",
+   "label": null
+  }
+ ],
+ "links": [
+  {
+   "source": "1:0_1alice3k8s2p9qvd4m",
+   "target": "0:0_1seedw5t3g9h2l4pc",
+   "value": "800000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 1,
+   "stops": [],
+   "details": [
+    {
+     "via_tx": "tx_alice_pays_seed",
+     "amount": "800000000",
+     "block_timestamp": 1296001200
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "500000000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "300000000"
+    }
+   ]
+  },
+  {
+   "source": "0:0_1seedw5t3g9h2l4pc",
+   "target": "-1:0_1grace8f6c1e3a7u9k",
+   "value": "700000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 0,
+   "stops": [],
+   "details": [
+    {
+     "via_tx": "tx_seed_pays_grace",
+     "amount": "700000000",
+     "block_timestamp": 1296004800
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "175000000"
+    },
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "140000000"
+    },
+    {
+     "origin": "1:mint",
+     "amount": "105000000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "105000000"
+    },
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "87500000"
+    },
+    {
+     "origin": "1:unrecorded",
+     "amount": "70000000"
+    },
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "17500000"
+    }
+   ]
+  },
+  {
+   "source": "2:0_1emma4k8s2p9qvd4m",
+   "target": "1:0_1alice3k8s2p9qvd4m",
+   "value": "500000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 2,
+   "stops": [
+    {
+     "reason": "hop limit",
+     "amount": "500000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_emma_pays_alice",
+     "amount": "500000000",
+     "block_timestamp": 1296000000
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "500000000"
+    }
+   ]
+  },
+  {
+   "source": "0:0_1seedw5t3g9h2l4pc",
+   "target": "-1:0_1heidi5n2q8w4z6ty",
+   "value": "400000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 0,
+   "stops": [
+    {
+     "reason": "high-traffic address",
+     "amount": "400000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_seed_pays_heidi",
+     "amount": "400000000",
+     "block_timestamp": 1296005400
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "100000000"
+    },
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "80000000"
+    },
+    {
+     "origin": "1:mint",
+     "amount": "60000000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "60000000"
+    },
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "50000000"
+    },
+    {
+     "origin": "1:unrecorded",
+     "amount": "40000000"
+    },
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "10000000"
+    }
+   ]
+  },
+  {
+   "source": "1:0_1bob7h4x6r2t8wnz5c",
+   "target": "0:0_1seedw5t3g9h2l4pc",
+   "value": "400000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 1,
+   "stops": [
+    {
+     "reason": "high-traffic address",
+     "amount": "400000000",
+     "count": 2
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_bob_pays_seed_1",
+     "amount": "200000000",
+     "block_timestamp": 1296003000
+    },
+    {
+     "via_tx": "tx_bob_pays_seed_2",
+     "amount": "200000000",
+     "block_timestamp": 1296003060
+    }
+   ],
+   "origins": [
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "400000000"
+    }
+   ]
+  },
+  {
+   "source": "-1:0_1grace8f6c1e3a7u9k",
+   "target": "-2:0_1liam3z6r8y4u1nbc",
+   "value": "300000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": -1,
+   "stops": [
+    {
+     "reason": "hop limit",
+     "amount": "300000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_grace_pays_liam",
+     "amount": "300000000",
+     "block_timestamp": 1296008400
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "75000000"
+    },
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "60000000"
+    },
+    {
+     "origin": "1:mint",
+     "amount": "45000000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "45000000"
+    },
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "37500000"
+    },
+    {
+     "origin": "1:unrecorded",
+     "amount": "30000000"
+    },
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "7500000"
+    }
+   ]
+  },
+  {
+   "source": "0:0_1seedw5t3g9h2l4pc",
+   "target": "-1:0_1ivan6b3x9m1c5rjp",
+   "value": "300000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 0,
+   "stops": [
+    {
+     "reason": "stopping concept",
+     "amount": "300000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_seed_pays_ivan",
+     "amount": "300000000",
+     "block_timestamp": 1296006000
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "75000000"
+    },
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "60000000"
+    },
+    {
+     "origin": "1:mint",
+     "amount": "45000000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "45000000"
+    },
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "37500000"
+    },
+    {
+     "origin": "1:unrecorded",
+     "amount": "30000000"
+    },
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "7500000"
+    }
+   ]
+  },
+  {
+   "source": "1:mint",
+   "target": "0:0_1seedw5t3g9h2l4pc",
+   "value": "300000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 1,
+   "stops": [
+    {
+     "reason": "mint",
+     "amount": "300000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_mint_to_seed",
+     "amount": "300000000",
+     "block_timestamp": 1296001800
+    }
+   ],
+   "origins": [
+    {
+     "origin": "1:mint",
+     "amount": "300000000"
+    }
+   ]
+  },
+  {
+   "source": "2:0_1frank7h4x6r2t8wn",
+   "target": "1:0_1alice3k8s2p9qvd4m",
+   "value": "300000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 2,
+   "stops": [
+    {
+     "reason": "hop limit",
+     "amount": "300000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_frank_pays_alice",
+     "amount": "300000000",
+     "block_timestamp": 1296000600
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "300000000"
+    }
+   ]
+  },
+  {
+   "source": "1:0_1carol2m8j4b6n0xr",
+   "target": "0:0_1seedw5t3g9h2l4pc",
+   "value": "250000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 1,
+   "stops": [
+    {
+     "reason": "stopping concept",
+     "amount": "250000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_carol_pays_seed",
+     "amount": "250000000",
+     "block_timestamp": 1296003600
+    }
+   ],
+   "origins": [
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "250000000"
+    }
+   ]
+  },
+  {
+   "source": "-1:0_1grace8f6c1e3a7u9k",
+   "target": "-2:0_1mona7c2k5p9x3wdv",
+   "value": "200000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": -1,
+   "stops": [
+    {
+     "reason": "hop limit",
+     "amount": "200000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_grace_pays_mona",
+     "amount": "200000000",
+     "block_timestamp": 1296009000
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "50000000"
+    },
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "40000000"
+    },
+    {
+     "origin": "1:mint",
+     "amount": "30000000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "30000000"
+    },
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "25000000"
+    },
+    {
+     "origin": "1:unrecorded",
+     "amount": "20000000"
+    },
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "5000000"
+    }
+   ]
+  },
+  {
+   "source": "0:0_1seedw5t3g9h2l4pc",
+   "target": "-1:0_1kevin1s5d9f2a7qm",
+   "value": "200000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 0,
+   "stops": [],
+   "details": [
+    {
+     "via_tx": "tx_seed_pays_kevin",
+     "amount": "200000000",
+     "block_timestamp": 1296007800
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "50000000"
+    },
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "40000000"
+    },
+    {
+     "origin": "1:mint",
+     "amount": "30000000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "30000000"
+    },
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "25000000"
+    },
+    {
+     "origin": "1:unrecorded",
+     "amount": "20000000"
+    },
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "5000000"
+    }
+   ]
+  },
+  {
+   "source": "1:unrecorded",
+   "target": "0:0_1seedw5t3g9h2l4pc",
+   "value": "200000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 1,
+   "stops": [
+    {
+     "reason": "unrecorded",
+     "amount": "200000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "unrecorded_700001_4_0",
+     "amount": "200000000",
+     "block_timestamp": 1296002400
+    }
+   ],
+   "origins": [
+    {
+     "origin": "1:unrecorded",
+     "amount": "200000000"
+    }
+   ]
+  },
+  {
+   "source": "0:0_1seedw5t3g9h2l4pc",
+   "target": "-1:burn",
+   "value": "150000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 0,
+   "stops": [
+    {
+     "reason": "burn",
+     "amount": "150000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_seed_burns",
+     "amount": "150000000",
+     "block_timestamp": 1296006600
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "37500000"
+    },
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "30000000"
+    },
+    {
+     "origin": "1:mint",
+     "amount": "22500000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "22500000"
+    },
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "18750000"
+    },
+    {
+     "origin": "1:unrecorded",
+     "amount": "15000000"
+    },
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "3750000"
+    }
+   ]
+  },
+  {
+   "source": "0:0_1seedw5t3g9h2l4pc",
+   "target": "-1:0_1judy4t7g2v8h3ekl",
+   "value": "50000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 0,
+   "stops": [
+    {
+     "reason": "below threshold",
+     "amount": "50000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_seed_pays_judy",
+     "amount": "50000000",
+     "block_timestamp": 1296007200
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1emma4k8s2p9qvd4m",
+     "amount": "12500000"
+    },
+    {
+     "origin": "1:0_1bob7h4x6r2t8wnz5c",
+     "amount": "10000000"
+    },
+    {
+     "origin": "1:mint",
+     "amount": "7500000"
+    },
+    {
+     "origin": "2:0_1frank7h4x6r2t8wn",
+     "amount": "7500000"
+    },
+    {
+     "origin": "1:0_1carol2m8j4b6n0xr",
+     "amount": "6250000"
+    },
+    {
+     "origin": "1:unrecorded",
+     "amount": "5000000"
+    },
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "1250000"
+    }
+   ]
+  },
+  {
+   "source": "1:0_1dave9d3v5y7k1q6fs",
+   "target": "0:0_1seedw5t3g9h2l4pc",
+   "value": "50000000",
+   "event_id": "tx_seed_spend_01",
+   "hop": 1,
+   "stops": [
+    {
+     "reason": "below threshold",
+     "amount": "50000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_dave_pays_seed",
+     "amount": "50000000",
+     "block_timestamp": 1296004200
+    }
+   ],
+   "origins": [
+    {
+     "origin": "1:0_1dave9d3v5y7k1q6fs",
+     "amount": "50000000"
+    }
+   ]
+  }
+ ],
+ "unit": {
+  "decimals": 8,
+  "symbol": "BTC"
+ },
+ "elapsed_ms": 640
+}

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import './App.css'
+import Hint from './Hint'
 import Sankey from './sankey/Sankey'
 import { aggregate } from './sankey/aggregate'
 import OriginsPanel from './sankey/OriginsPanel'
+import StopsPanel from './sankey/StopsPanel'
 import { buildPalette, naming } from './sankey/colour'
+import { stopTotals } from './sankey/stops'
 import { fullAddress, parseAmount, plain, shortAddress } from './format'
 import {
   applyAppearance,
@@ -51,17 +54,6 @@ const CHAINS = [
 // leaves the field blank. Shown so the reader knows what blank means; the
 // number that decides anything is the back end's own.
 const DEFAULT_PASSBOOK_CAP = '100000'
-
-/** A field's explanation, behind a mark that says there is one. Without
- * the mark the text is still there to be hovered, but nothing on the page
- * suggests hovering. */
-function Hint({ text }: { text: string }) {
-  return (
-    <span className="hint" title={text}>
-      ?
-    </span>
-  )
-}
 
 // Which of the deposits an address was holding paid for a spend. The
 // backend has the same list; these are the names it answers to.
@@ -217,6 +209,7 @@ export default function App() {
     () => (result === null || names === null ? null : buildPalette(result.links, names)),
     [result, names],
   )
+  const stops = useMemo(() => (result === null ? null : stopTotals(result.links)), [result])
 
   const toggleBundle = (groupKey: string) => {
     const next = new Set(expanded)
@@ -378,7 +371,7 @@ export default function App() {
         {/* Above everything else, since it is worth reaching before a query
             has been run and it says nothing about the picture below. */}
         <label className="stacked">
-          Appearance
+          <span className="section">Appearance</span>
           <select
             value={appearance}
             onChange={(e) => setAppearance(e.target.value as Appearance)}
@@ -395,49 +388,54 @@ export default function App() {
                 form is not enough: it can be edited without running again,
                 and two methods of one address look alike side by side. */}
             {ran !== null && (
-              <dl className="ran">
-                <dt>Method</dt>
-                <dd>{METHODS.find((m) => m.id === ran.method)?.label ?? ran.method}</dd>
-                <dt>Seed</dt>
-                <dd className="breakable">{shortAddress(ran.address)}</dd>
-                {/* The one place the unit is named, now that the columns
-                    of figures do not repeat it. A token nothing knows the
-                    symbol of is named by its contract instead. */}
-                <dt>Token</dt>
-                <dd className="breakable">
-                  {result.unit.symbol ?? shortAddress(ran.token)}
-                </dd>
-                <dt>From</dt>
-                <dd>{ran.window_start}</dd>
-                <dt>To</dt>
-                <dd>{ran.window_end || 'the end of the data'}</dd>
-                <dt>Hops</dt>
-                <dd>{ran.max_in_hops} in · {ran.max_out_hops} out</dd>
-                <dt>Min amount</dt>
-                <dd>{ran.min_amount} {result.unit.symbol ?? 'smallest units'}</dd>
-                <dt>Passbook cap</dt>
-                <dd>{ran.max_passbook_rows || DEFAULT_PASSBOOK_CAP} rows</dd>
-              </dl>
+              <>
+                <p className="section">Query</p>
+                <dl className="ran">
+                  <dt>Method</dt>
+                  <dd>{METHODS.find((m) => m.id === ran.method)?.label ?? ran.method}</dd>
+                  <dt>Seed</dt>
+                  <dd className="breakable">{shortAddress(ran.address)}</dd>
+                  {/* The one place the unit is named, now that the columns
+                      of figures do not repeat it. A token nothing knows the
+                      symbol of is named by its contract instead. */}
+                  <dt>Token</dt>
+                  <dd className="breakable">
+                    {result.unit.symbol ?? shortAddress(ran.token)}
+                  </dd>
+                  <dt>From</dt>
+                  <dd>{ran.window_start}</dd>
+                  <dt>To</dt>
+                  <dd>{ran.window_end || 'the end of the data'}</dd>
+                  <dt>Hops</dt>
+                  <dd>{ran.max_in_hops} in · {ran.max_out_hops} out</dd>
+                  <dt>Min amount</dt>
+                  <dd>{ran.min_amount} {result.unit.symbol ?? 'smallest units'}</dd>
+                  <dt>Passbook cap</dt>
+                  <dd>{ran.max_passbook_rows || DEFAULT_PASSBOOK_CAP} rows</dd>
+                  {/* How long the query itself took, which belongs to the
+                      run rather than to how much of it ends up drawn. */}
+                  <dt>Elapsed</dt>
+                  <dd>{result.elapsed_ms} ms</dd>
+                </dl>
+              </>
             )}
 
-            {/* What the query answered, which is not what the picture
-                shows: the roll-up can leave most of it out. The time
-                belongs to the query, not to how much of it ends up
-                drawn. */}
-            <p className="status">
+            {/* How big the query's answer is, and how much of it is on
+                screen: the roll-up can leave most of it out. */}
+            <p className="section">Graph size</p>
+            <p className="figures">
               Original: {result.nodes.length} nodes · {result.links.length} links
             </p>
-            <p className="status">
+            <p className="figures">
               Shown: {shown.nodes.length} nodes · {shown.links.length} links
             </p>
-            <p className="status">{result.elapsed_ms} ms</p>
 
             {/* Named for node and event together because that is the unit
                 the ranking works on. Calling it per node would understate
                 it: a node caught up in three events shows up to three
                 times this many. */}
             <label className="stacked">
-              <span>
+              <span className="section">
                 Bands per node &amp; event
                 <Hint text={
                   "Each node shows at most this many bands per side per " +
@@ -461,13 +459,18 @@ export default function App() {
               />
             </label>
 
+            {/* Why the answer ends where it does, which is a fact about the
+                query rather than about the roll-up: a band that was rolled
+                up still stopped for the reason it stopped for. */}
+            {stops !== null && <StopsPanel stops={stops} unit={result.unit} />}
+
             {/* Opening a bundle removes the very band that was clicked, so
                 the picture holds nothing to click a second time. The way
                 back is listed here instead, which also answers what has
                 been opened at all: the chart alone does not say. */}
             {shown.opened.length > 0 && (
               <div className="opened">
-                <span className="status">Opened</span>
+                <span className="section">Opened</span>
                 {shown.opened.map((group) => (
                   <button
                     key={group.groupKey}
