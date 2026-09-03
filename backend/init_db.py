@@ -40,27 +40,6 @@ CREATE TABLE IF NOT EXISTS ledger_reorders (
 );
 """
 
-# Reconstructed transfer events, the engine's input.
-# No PK by design: bulk-insert performance; uniqueness of
-# (tx_sid, token_sid, pair_id) is enforced by post-rebuild validation
-# queries instead. Chain is identified by the tx_sid prefix, so there is
-# no ledger_sid column.
-CREATE_TRANSFER_EVENT_SQL = """
-CREATE TABLE IF NOT EXISTS transfer_event (
-    tx_sid          VARCHAR NOT NULL,
-    pair_id         BIGINT  NOT NULL,
-    src_sid         VARCHAR,
-    dst_sid         VARCHAR,
-    amount          VARCHAR NOT NULL,
-    token_sid       VARCHAR NOT NULL,
-    event_type      VARCHAR NOT NULL,
-    block_number    INTEGER NOT NULL,
-    tx_index        INTEGER NOT NULL,
-    block_timestamp BIGINT  NOT NULL,
-    partition_date  DATE    NOT NULL
-);
-"""
-
 
 # One address's passbook: every move of one token in and out, in order. One
 # table per chain, same columns, so the engine reads both the same way.
@@ -90,7 +69,6 @@ def init_db() -> None:
     with db.connect() as conn:
         conn.execute(CREATE_LOADED_PARTITIONS_SQL)
         conn.execute(CREATE_LEDGER_REORDERS_SQL)
-        # conn.execute(CREATE_TRANSFER_EVENT_SQL)
 
         for chain_id in chains.all_ids():
             chain = chains.get(chain_id)

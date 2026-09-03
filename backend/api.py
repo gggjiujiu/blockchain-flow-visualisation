@@ -32,7 +32,7 @@ CLIENT_ERRORS = (ValueError, RuntimeError, KeyError)
 # Two ways to watch what a label or token lookup found. Uncomment the
 # import above with this one for a persisted log file plus the console,
 # the same as every CLI entry point gets:
-setup_logging("api")
+# setup_logging("api")
 # Or console only, no file, easy to switch off again by commenting out:
 # logging.getLogger("backend").setLevel(logging.INFO)
 # logging.getLogger("backend").addHandler(logging.StreamHandler())

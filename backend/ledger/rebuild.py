@@ -108,9 +108,8 @@ def row_count(conn: duckdb.DuckDBPyConnection, table: str) -> int:
 def unsorted_rows(conn: duckdb.DuckDBPyConnection, chain: ChainInfo) -> int:
     """How many of this chain's rows are not in sorted order yet.
 
-    The same judgement reorder.py makes: every day loaded since the last
-    reorder sits in a tail at the end of the table. A chain that has never
-    been reordered is unsorted throughout.
+    Every day loaded since the last sort sits in a tail at the end of the
+    table. A chain that has never been sorted is unsorted throughout.
     """
     last = conn.execute("""
         SELECT max(reordered_at) FROM ledger_reorders WHERE ledger_sid = ?
