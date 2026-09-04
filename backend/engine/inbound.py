@@ -45,7 +45,7 @@ from backend.engine.queue_replay import (
 
 STOP_MINT = "mint"
 STOP_UNRECORDED = "unrecorded"
-STOP_SPENT_RESIDUAL = "partly spent residual, upstream already drawn"
+STOP_SPENT_RESIDUAL = "residual already traced"
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,9 @@ interface Props {
   unit: Unit
 }
 
+const EDGE_HINT =
+  'An edge represents one traced transfer of funds between two nodes.'
+
 const REMAINDER_HINT =
   'No band follows this money: an address received it and had not spent ' +
   'it again by the time the window ended.'
@@ -41,7 +44,10 @@ export default function StopsPanel({ stops, unit }: Props) {
 
   return (
     <>
-      <p className="section">Why tracing stopped</p>
+      <p className="section">
+        Why tracing stopped
+        <Hint text={EDGE_HINT} />
+      </p>
       <Side side={stops.upstream} title="Upstream" lead="in" remainder="unaccounted"
             unit={unit} />
       <Side side={stops.downstream} title="Downstream" lead="out" remainder="still held"

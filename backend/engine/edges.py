@@ -24,7 +24,7 @@ UNRECORDED = "unrecorded"
 STOP_HOP_LIMIT = "hop limit"
 STOP_BELOW_THRESHOLD = "below threshold"
 STOP_HIGH_TRAFFIC = "high-traffic address"
-STOP_CONCEPT = "stopping concept"
+STOP_CONCEPT = "known service"
 
 
 def unrecorded_tx_sid(block_number: int, tx_index: int, pair_index: int) -> str:

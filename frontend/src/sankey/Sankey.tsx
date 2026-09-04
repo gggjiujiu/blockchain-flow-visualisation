@@ -466,11 +466,11 @@ function NodeTip({ node, total, unit }: { node: LayoutNode; total: bigint; unit:
   )
 }
 
-/** One transaction inside a band, with how many of the band's parts it
+/** One transaction inside a band, with how many of the band's edges it
  * carried. Usually one; downstream a single spend can move two portions
  * that were traced separately, and then the stopped table's count reads
  * as more than there are transactions listed here. */
-type Deposit = { block_timestamp: number; amount: bigint; parts: number }
+type Deposit = { block_timestamp: number; amount: bigint; edges: number }
 
 /** How many lines of each list the tooltip shows before saying how much it
  * is leaving out. A glance is what the tooltip is for; the whole of it is
@@ -497,7 +497,7 @@ function summarise(link: LayoutLink) {
     byTx.set(detail.via_tx, {
       block_timestamp: detail.block_timestamp,
       amount: (seen?.amount ?? 0n) + detail.amount,
-      parts: (seen?.parts ?? 0) + 1,
+      edges: (seen?.edges ?? 0) + 1,
     })
   }
 
@@ -583,7 +583,7 @@ function LinkTip({ link, naming, unit }: { link: LayoutLink; naming: Naming; uni
         <>
           <div className="tip-heading">stopped</div>
           <div className="tip-columns">
-            reason · parts not followed · amount · share
+            reason · unfollowed edges · amount · share
           </div>
           {link.stops.slice(0, TIP_ROWS).map((stop) => (
             <div key={stop.reason}>
@@ -622,12 +622,12 @@ function LinkTip({ link, naming, unit }: { link: LayoutLink; naming: Naming; uni
       )}
 
       <div className="tip-heading">deposits ({deposits.length})</div>
-      <div className="tip-columns">txid · parts · time · amount</div>
+      <div className="tip-columns">txid · edges · time · amount</div>
       {deposits.slice(0, TIP_ROWS).map(([via_tx, detail]) => (
         <div key={via_tx}>
           {shortId(via_tx)}{' '}
           <span className="dim">
-            · {detail.parts} · {utc(detail.block_timestamp)} ·{' '}
+            · {detail.edges} · {utc(detail.block_timestamp)} ·{' '}
             {amountText(detail.amount, unit)}
           </span>
         </div>
@@ -673,7 +673,7 @@ function LinkDetails({ link, naming, unit }: { link: LayoutLink; naming: Naming;
             <ul>
               <li className="head">
                 <span className="id">reason</span>
-                <span className="dim">parts not followed · amount · share</span>
+                <span className="dim">unfollowed edges · amount · share</span>
               </li>
               {link.stops.map((stop) => (
                 <li key={stop.reason}>
@@ -717,13 +717,13 @@ function LinkDetails({ link, naming, unit }: { link: LayoutLink; naming: Naming;
           <ul>
             <li className="head">
               <span className="id">txid</span>
-              <span className="dim">parts · time · amount</span>
+              <span className="dim">edges · time · amount</span>
             </li>
             {deposits.map(([via_tx, detail]) => (
               <li key={via_tx}>
                 <span className="id">{plain(via_tx)}</span>
                 <span className="dim">
-                  {detail.parts} · {utc(detail.block_timestamp)} ·{' '}
+                  {detail.edges} · {utc(detail.block_timestamp)} ·{' '}
                   {amountText(detail.amount, unit)}
                 </span>
               </li>

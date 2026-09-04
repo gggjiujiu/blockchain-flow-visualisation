@@ -15,6 +15,13 @@
    "label": null
   },
   {
+   "id": "2:0_1pat8w4j6n1z5c3gfe",
+   "address": "0_1pat8w4j6n1z5c3gfe",
+   "hop": 2,
+   "kind": "address",
+   "label": null
+  },
+  {
    "id": "1:0_1alice3k8s2p9qvd4m",
    "address": "0_1alice3k8s2p9qvd4m",
    "hop": 1,
@@ -43,6 +50,20 @@
   {
    "id": "1:0_1dave9d3v5y7k1q6fs",
    "address": "0_1dave9d3v5y7k1q6fs",
+   "hop": 1,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "1:0_1nina6y2h8k4d1r7wz",
+   "address": "0_1nina6y2h8k4d1r7wz",
+   "hop": 1,
+   "kind": "address",
+   "label": null
+  },
+  {
+   "id": "1:0_1oscar3p9v5m2b8tqx",
+   "address": "0_1oscar3p9v5m2b8tqx",
    "hop": 1,
    "kind": "address",
    "label": null
@@ -178,7 +199,7 @@
     {
      "via_tx": "tx_seed_pays_grace",
      "amount": "700000000",
-     "block_timestamp": 1296004800
+     "block_timestamp": 1296006600
     }
    ],
    "origins": [
@@ -256,7 +277,7 @@
     {
      "via_tx": "tx_seed_pays_heidi",
      "amount": "400000000",
-     "block_timestamp": 1296005400
+     "block_timestamp": 1296007200
     }
    ],
    "origins": [
@@ -339,7 +360,7 @@
     {
      "via_tx": "tx_grace_pays_liam",
      "amount": "300000000",
-     "block_timestamp": 1296008400
+     "block_timestamp": 1296010200
     }
    ],
    "origins": [
@@ -381,7 +402,7 @@
    "hop": 0,
    "stops": [
     {
-     "reason": "stopping concept",
+     "reason": "known service",
      "amount": "300000000",
      "count": 1
     }
@@ -390,7 +411,7 @@
     {
      "via_tx": "tx_seed_pays_ivan",
      "amount": "300000000",
-     "block_timestamp": 1296006000
+     "block_timestamp": 1296007800
     }
    ],
    "origins": [
@@ -421,6 +442,27 @@
     {
      "origin": "1:0_1dave9d3v5y7k1q6fs",
      "amount": "7500000"
+    }
+   ]
+  },
+  {
+   "source": "1:0_1oscar3p9v5m2b8tqx",
+   "target": "0:0_1seedw5t3g9h2l4pc",
+   "value": "300000000",
+   "event_id": "tx_oscar_pays_seed",
+   "hop": 1,
+   "stops": [],
+   "details": [
+    {
+     "via_tx": "tx_oscar_pays_seed",
+     "amount": "300000000",
+     "block_timestamp": 1296004800
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1pat8w4j6n1z5c3gfe",
+     "amount": "300000000"
     }
    ]
   },
@@ -479,6 +521,33 @@
    ]
   },
   {
+   "source": "2:0_1pat8w4j6n1z5c3gfe",
+   "target": "1:0_1oscar3p9v5m2b8tqx",
+   "value": "300000000",
+   "event_id": "tx_oscar_pays_seed",
+   "hop": 2,
+   "stops": [
+    {
+     "reason": "hop limit",
+     "amount": "300000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_pat_pays_oscar",
+     "amount": "300000000",
+     "block_timestamp": 1296005400
+    }
+   ],
+   "origins": [
+    {
+     "origin": "2:0_1pat8w4j6n1z5c3gfe",
+     "amount": "300000000"
+    }
+   ]
+  },
+  {
    "source": "1:0_1carol2m8j4b6n0xr",
    "target": "0:0_1seedw5t3g9h2l4pc",
    "value": "250000000",
@@ -486,7 +555,7 @@
    "hop": 1,
    "stops": [
     {
-     "reason": "stopping concept",
+     "reason": "known service",
      "amount": "250000000",
      "count": 1
     }
@@ -522,7 +591,7 @@
     {
      "via_tx": "tx_grace_pays_mona",
      "amount": "200000000",
-     "block_timestamp": 1296009000
+     "block_timestamp": 1296010800
     }
    ],
    "origins": [
@@ -567,7 +636,7 @@
     {
      "via_tx": "tx_seed_pays_kevin",
      "amount": "200000000",
-     "block_timestamp": 1296007800
+     "block_timestamp": 1296009600
     }
    ],
    "origins": [
@@ -598,6 +667,33 @@
     {
      "origin": "1:0_1dave9d3v5y7k1q6fs",
      "amount": "5000000"
+    }
+   ]
+  },
+  {
+   "source": "1:0_1nina6y2h8k4d1r7wz",
+   "target": "0:0_1seedw5t3g9h2l4pc",
+   "value": "200000000",
+   "event_id": "tx_nina_pays_seed",
+   "hop": 1,
+   "stops": [
+    {
+     "reason": "residual already traced",
+     "amount": "200000000",
+     "count": 1
+    }
+   ],
+   "details": [
+    {
+     "via_tx": "tx_nina_pays_seed",
+     "amount": "200000000",
+     "block_timestamp": 1296006000
+    }
+   ],
+   "origins": [
+    {
+     "origin": "1:0_1nina6y2h8k4d1r7wz",
+     "amount": "200000000"
     }
    ]
   },
@@ -645,7 +741,7 @@
     {
      "via_tx": "tx_seed_burns",
      "amount": "150000000",
-     "block_timestamp": 1296006600
+     "block_timestamp": 1296008400
     }
    ],
    "origins": [
@@ -696,7 +792,7 @@
     {
      "via_tx": "tx_seed_pays_judy",
      "amount": "50000000",
-     "block_timestamp": 1296007200
+     "block_timestamp": 1296009000
     }
    ],
    "origins": [
