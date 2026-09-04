@@ -15,10 +15,13 @@ this before building a sorted copy is what makes the copy worth the wait.
 
 Addresses come from a graph the query CLI wrote, so they are the real
 counterparties of the benchmark case rather than an arbitrary sample.
+Blocks are spread over the whole table, so no two lookups read the same
+part of it. Both samples are fixed, so a rerun measures the same keys.
 """
 
 import argparse
 import json
+import random
 import statistics
 import time
 from pathlib import Path
@@ -32,15 +35,50 @@ from benchmark.common import log_to
 TABLE = chains.get("bitcoin").ledger_table
 COLUMNS = "block_number, tx_index, tx_sid, net_amount, block_timestamp, partition_date"
 LOOKUPS = 30
-SAMPLE_DAY = "2012-03-07"
+# Fixed, so a rerun measures the same keys as the run being reported.
+SAMPLE_SEED = 0
 
 
 def counterparty_addresses(graph_path: Path, limit: int) -> list[str]:
-    """The graph's addresses, minus the seed, which is not a counterparty."""
+    """A sample of the graph's addresses, minus the seed, which is not a
+    counterparty.
+
+    Sorted before sampling because a set of strings iterates in a different
+    order every run, which would leave the seeded sample picking the same
+    positions out of a different list.
+    """
     graph = json.loads(graph_path.read_text())
     addresses = {node["address"] for node in graph["nodes"]
                  if node.get("kind") == "address" and node.get("hop") != 0}
-    return sorted(addresses)[:limit]
+    return random.Random(SAMPLE_SEED).sample(sorted(addresses), limit)
+
+
+def spread_blocks(conn: duckdb.DuckDBPyConnection, limit: int) -> list[int]:
+    """Block numbers spread evenly through the table, counted in rows.
+
+    Every block sits in a narrow slice of a table written a day at a time,
+    so blocks taken from one day would all land in the same row group and
+    every lookup after the first would read it from memory. Spreading by
+    date is not enough either: the early years are so sparse that two of
+    them fit in one row group. Counting rows is what puts the lookups in
+    different parts of the file.
+    """
+    days = conn.execute(f"""
+        SELECT min(block_number), count(*) FROM {TABLE}
+        GROUP BY partition_date
+        ORDER BY partition_date
+    """).fetchall()
+    total = sum(rows for _, rows in days)
+
+    blocks: list[int] = []
+    targets = [total * i // limit for i in range(limit)]
+    seen = 0
+    for block, rows in days:
+        while targets and targets[0] < seen + rows:
+            blocks.append(block)
+            targets.pop(0)
+        seen += rows
+    return blocks
 
 
 def bench(conn: duckdb.DuckDBPyConnection, label: str, sql: str, keys: list) -> float:
@@ -72,12 +110,7 @@ def main() -> None:
     log_to(LOG_DIR, "pruning")
     conn = duckdb.connect(str(DB_PATH), read_only=True)
     addresses = counterparty_addresses(args.graph, LOOKUPS)
-    # Ordered so a rerun picks the same blocks: without it the LIMIT takes
-    # whichever 30 the scan reaches first, and the row counts move about.
-    blocks = [row[0] for row in conn.execute(
-        f"SELECT DISTINCT block_number FROM {TABLE} "
-        f"WHERE partition_date = DATE '{SAMPLE_DAY}' "
-        f"ORDER BY block_number LIMIT {LOOKUPS}").fetchall()]
+    blocks = spread_blocks(conn, LOOKUPS)
 
     print(f"database: {DB_PATH}")
     print(f"cold process, {LOOKUPS} lookups each, first one dropped\n")

@@ -459,11 +459,6 @@ export default function App() {
               />
             </label>
 
-            {/* Why the answer ends where it does, which is a fact about the
-                query rather than about the roll-up: a band that was rolled
-                up still stopped for the reason it stopped for. */}
-            {stops !== null && <StopsPanel stops={stops} unit={result.unit} />}
-
             {/* Opening a bundle removes the very band that was clicked, so
                 the picture holds nothing to click a second time. The way
                 back is listed here instead, which also answers what has
@@ -489,6 +484,11 @@ export default function App() {
                 )}
               </div>
             )}
+
+            {/* Why the answer ends where it does, which is a fact about the
+                query rather than about the roll-up: a band that was rolled
+                up still stopped for the reason it stopped for. */}
+            {stops !== null && <StopsPanel stops={stops} unit={result.unit} />}
 
             {palette !== null && names !== null && (
               <OriginsPanel palette={palette} naming={names} unit={result.unit} />

@@ -97,17 +97,19 @@ and every lookup scans all the rows.
 
 `pruning.py` compares the two on the same table: `WHERE address_sid = ?`, what
 the engine actually does, against `WHERE block_number = ?`, what it looks like
-when skipping works. Each runs with 30 different values, 30 addresses taken
-from `allinvain.json` and 30 block numbers, timed one at a time and reported as
-the median and the mean so a single unlucky run cannot skew it. The first is
+when skipping works. Each runs with 30 different values: 30 addresses sampled
+from `allinvain.json` with a fixed seed, and 30 blocks taken one every four
+million rows, so no two lookups read the same row group, which would leave the
+second one reading from memory. Each is timed on its own and reported as the
+median and the mean so a single unlucky run cannot skew it. The first is
 dropped, since it pays the one-off cost of the connection reading the table's
 metadata. Same table, same columns, same shape of query: the only variable is
 whether the filter column is clustered.
 
     DATA_DIR=$B/unsorted .venv/bin/python -m benchmark.pruning --graph $B/unsorted/allinvain.json
 
-In our run (`pruning_*.log`), the `address_sid` lookup averaged **1282.6 ms**
-and the `block_number` lookup **2.8 ms**, a difference of **462x**. A gap that
+In our run (`pruning_*.log`), the `address_sid` lookup averaged **1133.2 ms**
+and the `block_number` lookup **23.4 ms**, a difference of **48x**. A gap that
 large makes it worth building two copies and timing them: one with an index on
 `address_sid`, one with the rows sorted by `address_sid, block_number,
 tx_index`.
