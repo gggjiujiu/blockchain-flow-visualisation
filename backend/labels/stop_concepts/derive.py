@@ -16,11 +16,7 @@ from pathlib import Path
 
 import yaml
 
-# Money reaching either of these has stopped being traceable as the same
-# money: a service takes custody of it, mixing commingles it with other
-# people's. Mixing is a behaviour rather than a service, so it is a root
-# of its own and not reachable from `service`.
-STOP_ROOTS = ("service", "mixing")
+STOP_ROOTS = ("service",)
 
 _FOLDER = Path(__file__).parent
 _TAXONOMY = _FOLDER / "vendor" / "concepts.yaml"

@@ -71,8 +71,8 @@ def test_a_concept_deep_under_service_stops_a_trace():
     assert Label("Somebody", ("escrow_wallet",)).stops
 
 
-def test_mixing_stops_a_trace():
-    assert Label("Somebody", ("coinjoin",)).stops
+def test_mixing_does_not_stop_a_trace():
+    assert not Label("Somebody", ("coinjoin",)).stops
 
 
 def test_a_label_that_is_nobodys_service_does_not_stop():

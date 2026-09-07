@@ -33,9 +33,11 @@ def test_stopping_reaches_the_deepest_concepts():
     assert is_stop_concept("defi_dex_pair")
 
 
-def test_mixing_stops_a_trace_although_it_is_not_a_service():
-    assert is_stop_concept("mixing")
-    assert is_stop_concept("coinjoin")
+def test_mixing_does_not_stop_a_trace():
+    # A root of its own in the taxonomy, and not one of ours, so nothing
+    # under it stops anything either.
+    assert not is_stop_concept("mixing")
+    assert not is_stop_concept("coinjoin")
 
 
 def test_both_spellings_of_a_concept_stop_a_trace():

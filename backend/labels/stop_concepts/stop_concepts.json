@@ -6,13 +6,9 @@
     "taxonomy_lastmod": "2023-01-27"
   },
   "stop_roots": [
-    "service",
-    "mixing"
+    "service"
   ],
   "tree": {
-    "mixing": {
-      "coinjoin": {}
-    },
     "service": {
       "atm": {},
       "defi": {

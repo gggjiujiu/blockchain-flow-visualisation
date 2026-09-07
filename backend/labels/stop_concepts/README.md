@@ -1,11 +1,11 @@
 # Stop concepts
 
-A trace ends when an address is labelled as a service or as mixing. This
-folder decides which labels count.
+A trace ends when an address is labelled as a service. This folder decides
+which labels count.
 
 `vendor/concepts.yaml` is GraphSense's taxonomy: every concept declares its
 parent in `broader`. `derive.py` walks up from each concept and keeps the ones
-that reach `service` or `mixing`, writing the result to `stop_concepts.json`.
+that reach `service`, writing the result to `stop_concepts.json`.
 `lookup.py` reads that JSON and answers whether a concept stops the trace.
 
 ## Third-party files
