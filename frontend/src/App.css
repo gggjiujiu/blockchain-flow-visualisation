@@ -190,7 +190,10 @@ p.section {
 :root {
   --text-secondary: #52514e;
   --node: #6b6a66;
-  --node-seed: #2f2e2b;
+  /* The seed is the one node the query is about, so it is the one node
+     with a colour. Deeper here and lighter on a dark ground, since the
+     block has to stand out from what is behind it either way. */
+  --node-seed: #b3261e;
   --tip-bg: #0b0b0b;
   --tip-text: #fcfcfb;
 }
@@ -198,7 +201,7 @@ p.section {
 :root[data-theme='dark'] {
   --text-secondary: #c3c2b7;
   --node: #8f8e88;
-  --node-seed: #d8d7cf;
+  --node-seed: #f2695c;
   --tip-bg: #ffffff;
   --tip-text: #1a1a19;
 }
