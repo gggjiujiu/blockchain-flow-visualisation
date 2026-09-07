@@ -363,7 +363,7 @@ export default function Sankey({ nodes, links, palette, naming, unit, onOpenBund
                 y={node.y0}
                 width={(node.x1 ?? 0) - (node.x0 ?? 0)}
                 height={Math.max(1, (node.y1 ?? 0) - (node.y0 ?? 0))}
-                className={node.kind}
+                className={node.label && node.kind !== 'seed' ? `${node.kind} labelled` : node.kind}
                 fill={node.kind === 'mint' ? palette.colours.get('mint') : undefined}
                 onMouseEnter={() => setHovered(node)}
                 onMouseLeave={() => setHovered(null)}

@@ -194,6 +194,9 @@ p.section {
      with a colour. Deeper here and lighter on a dark ground, since the
      block has to stand out from what is behind it either way. */
   --node-seed: #b3261e;
+  /* A GraphSense label on the address, seed aside: worth flagging, but not
+     as loudly as the seed itself. */
+  --node-labelled: #c98a02;
   --tip-bg: #0b0b0b;
   --tip-text: #fcfcfb;
 }
@@ -202,6 +205,7 @@ p.section {
   --text-secondary: #c3c2b7;
   --node: #8f8e88;
   --node-seed: #f2695c;
+  --node-labelled: #e8b923;
   --tip-bg: #ffffff;
   --tip-text: #1a1a19;
 }
@@ -416,6 +420,10 @@ label.stacked input {
 
 .node rect {
   fill: var(--node);
+}
+
+.node rect.labelled {
+  fill: var(--node-labelled);
 }
 
 .node rect.seed {
