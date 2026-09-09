@@ -11,6 +11,18 @@ cd frontend && npm install && cd ..
 cp .env.example .env        # every setting is optional and explained there
 ```
 
+## External services
+
+| Service | What for | Access |
+|---|---|---|
+| [FairOnChain](https://www.faironchain.org/datasets) | The raw daily dumps `ingestion.ingest` downloads | Free, no registration |
+| [GeckoTerminal](https://www.geckoterminal.com/dex-api) | Token symbol and decimals | Free, no key, and off unless `COINGECKO_FETCH=true` |
+| [WalletExplorer](https://www.walletexplorer.com/api) | The original capitalisation of a Bitcoin address | Free, no key |
+| [Iknaio GraphSense tag API](https://github.com/graphsense/graphsense-lib/blob/master/clients/python/docs/BulkApi.md#bulk_json) | Address labels, which decide where a trace stops | Needs `GRAPHSENSE_API_KEY` |
+
+Without the key, and with the flag off, only the local caches are used and
+nothing is looked up over the network.
+
 ## Loading data
 
 Dates are inclusive, and the ledger build needs them explicitly.
