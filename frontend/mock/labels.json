@@ -140,7 +140,7 @@
       "hop": 2,
       "stops": [
         {
-          "reason": "stopping concept",
+          "reason": "known service",
           "amount": "600000000",
           "count": 1
         }
@@ -215,7 +215,7 @@
       "hop": 2,
       "stops": [
         {
-          "reason": "stopping concept",
+          "reason": "known service",
           "amount": "400000000",
           "count": 1
         }

@@ -43,12 +43,19 @@ http://localhost:5173.
 cd frontend && npm run dev
 ```
 
-To work on the picture without a database, run the front end against the
-saved fixtures and type a fixture's name into the address field:
+To preview the graph without a backend or database, run:
 
 ```bash
 cd frontend && MOCK=1 npm run dev
 ```
+
+Open http://localhost:5173. In **Seed address**, enter a filename from
+`frontend/mock/` without `.json`, such as `blend`. Select any **Method**,
+fill in **Window start**, and click **Trace**.
+
+Mock mode displays the test data stored in the selected JSON file.
+Changing the method or other settings does not change the graph,
+although the summary on the right still shows your selected settings.
 
 ## Tests
 

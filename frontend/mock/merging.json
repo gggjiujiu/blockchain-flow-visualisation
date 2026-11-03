@@ -4,31 +4,36 @@
       "id": "3:0_1qqqqqqqqqqqqqqqqqq",
       "address": "0_1qqqqqqqqqqqqqqqqqq",
       "hop": 3,
-      "kind": "address"
+      "kind": "address",
+      "label": null
     },
     {
       "id": "2:0_1aaaaaaaaaaaaaaaaaa",
       "address": "0_1aaaaaaaaaaaaaaaaaa",
       "hop": 2,
-      "kind": "address"
+      "kind": "address",
+      "label": null
     },
     {
       "id": "2:0_1pppppppppppppppppp",
       "address": "0_1pppppppppppppppppp",
       "hop": 2,
-      "kind": "address"
+      "kind": "address",
+      "label": null
     },
     {
       "id": "1:0_1bbbbbbbbbbbbbbbbbb",
       "address": "0_1bbbbbbbbbbbbbbbbbb",
       "hop": 1,
-      "kind": "address"
+      "kind": "address",
+      "label": null
     },
     {
       "id": "0:0_1ssssssssssssssssss",
       "address": "0_1ssssssssssssssssss",
       "hop": 0,
-      "kind": "seed"
+      "kind": "seed",
+      "label": null
     }
   ],
   "links": [
@@ -222,5 +227,9 @@
       ]
     }
   ],
-  "elapsed_ms": 3
+  "elapsed_ms": 3,
+  "unit": {
+    "decimals": 8,
+    "symbol": "BTC"
+  }
 }
