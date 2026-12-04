@@ -2,7 +2,8 @@
 
 ## Setup
 
-Python 3.10 or newer, Node 20.19 or newer.
+- Python 3.10 or newer.
+- Node.js 24.x recommended.
 
 ```bash
 python -m venv .venv
